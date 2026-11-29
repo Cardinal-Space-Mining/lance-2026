@@ -38,8 +38,25 @@ if [[ "$LOCAL_ONLY_ROS" == true ]]; then
     export CYCLONEDDS_URI="file://$SCRIPTPATH/project/cyclonedds.xml"
 fi
 
+# Takes the CAN bus down again once, however the script ends: a normal exit,
+# Ctrl-C, or being stopped (SIGTERM/SIGHUP, e.g. by Orca or a closed
+# terminal). Only SIGKILL skips it.
+CAN_IS_UP=false
+shutdown_can() {
+    if [[ "$CAN_IS_UP" == true ]]; then
+        CAN_IS_UP=false
+        "$SCRIPTPATH/phoenix-driver/scripts/can_shutdown.sh"
+    fi
+}
+
 # Run the can bus bringup script if enabled
 if [[ "$RUN_CANBUS" == true ]]; then
+    trap shutdown_can EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    # (set first, so a bringup that fails halfway is undone too)
+    CAN_IS_UP=true
     "$SCRIPTPATH/phoenix-driver/scripts/can_bringup.sh"
 fi
 
@@ -51,8 +68,7 @@ BASE_CMD=(
     lance.launch.py
 )
 "${BASE_CMD[@]}" "$@"
+LAUNCH_STATUS=$?
 
-# Run the can bus shutdown script if bringup was run
-if [[ "$RUN_CANBUS" == true ]]; then
-    "$SCRIPTPATH/phoenix-driver/scripts/can_shutdown.sh"
-fi
+# The EXIT trap runs the can bus shutdown script if bringup was run
+exit $LAUNCH_STATUS

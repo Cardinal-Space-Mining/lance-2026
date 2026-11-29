@@ -4,7 +4,10 @@ set -e
 # This script is an rsync wrapper to enable easy deployment of robot code
 # (not requiring internet connection) and retreival of rosbags
 
-CACHE_FILE="/tmp/last_lance_sync.conf"
+# The last remote settings, sourced on the next run: kept in this user's own
+# cache directory (not /tmp, where another local user could plant one).
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}"
+CACHE_FILE="$CACHE_DIR/last_lance_sync.conf"
 
 # ---- AUTO-DETECT WORKSPACE ROOT ----
 detect_workspace() {
@@ -38,14 +41,21 @@ RSYNC_BASE_OPTS=(-avz --progress)
 
 DRY_RUN=""
 
-WS_EXCLUDES=("*csm-sim*")
+# Python caches are made by each machine for itself: never sent (and, being
+# excluded, never deleted on the other side either).
+WS_EXCLUDES=("*csm-sim*" "__pycache__/" "*.pyc")
 WS_INCLUDES=("src/***" ".git/***")
+# Nothing inside the repo's .git is ever deleted on the receiving side, so
+# commits, branches and stashes that only exist there survive a --ws sync
+# (--delete still mirrors the working tree exactly).
+WS_PROTECTS=("/src/.git/***")
 
 BAG_EXCLUDES=()
 BAG_INCLUDES=("bag_recordings/***")
 
 EXCLUDES=()
 INCLUDES=()
+PROTECTS=()
 
 # ---- LOAD CACHE ----
 if [[ -f "$CACHE_FILE" ]]; then
@@ -103,6 +113,7 @@ while [[ $# -gt 0 ]]; do
         DELETE_ENABLED=true
         EXCLUDES+=("${WS_EXCLUDES[@]}")
         INCLUDES+=("${WS_INCLUDES[@]}")
+        PROTECTS+=("${WS_PROTECTS[@]}")
         shift
         ;;
     --bags)
@@ -132,6 +143,7 @@ if [[ -z "$REMOTE_USER" || -z "$REMOTE_HOST" || -z "$REMOTE_WS" ]]; then
 fi
 
 # ---- SAVE CACHE (NO include patterns!) ----
+mkdir -p "$CACHE_DIR"
 cat > "$CACHE_FILE" <<EOF
 REMOTE_USER="$REMOTE_USER"
 REMOTE_HOST="$REMOTE_HOST"
@@ -146,6 +158,9 @@ RSYNC_OPTS=("${RSYNC_BASE_OPTS[@]}")
 
 # ---- BUILD FILTER RULES ----
 RSYNC_FILTERS=()
+for protect in "${PROTECTS[@]}"; do
+    RSYNC_FILTERS+=(--filter "P $protect")
+done
 for exc in "${EXCLUDES[@]}"; do
     RSYNC_FILTERS+=(--exclude "$exc")
 done

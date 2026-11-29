@@ -95,8 +95,8 @@ Common runs:
 
 ### Robot ⇄ client networking
 
-- `net_adapter`'s `robot_endpoint` and `client_endpoint` are zenoh peers. Each listens on **TCP 7447** and connects to the other side's IP. The IPs come from the `redux` action presets (`client_hostname` on the robot side, `robot_hostname` on the client side).
-- In sim (`is_sim: true`), the endpoints use the sim lidar adapter and also forward the sim clock.
+- `net_adapter`'s `robot_endpoint` and `client_endpoint` are zenoh peers. Each listens on **TCP 7447**. The client connects to the robot's IP, `robot_hostname` in its `redux` preset. The robot presets leave `client_hostname` empty, so the robot only listens and pairs with whichever client connects; set it to an IP to make the robot connect out as well.
+- In sim (`is_sim: true`), the endpoints use the sim lidar adapter and also forward the sim clock, at most `max_clock_pub_freq` times a second (100 by default, 0 for every message): each message is its own TCP segment, and Gazebo publishes ~1,000 a second.
 - Deploy code to the robot with `./src/sync.sh push --ws -u <user> -h <host> -r <remote ws>`. Pull recorded bags back with `./src/sync.sh pull --bags ...`. Bags are written to `bag_recordings/` in the directory you launched from (gitignored).
 
 ## Testing
