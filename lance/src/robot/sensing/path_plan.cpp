@@ -39,6 +39,8 @@
 
 #include "path_plan.hpp"
 
+#include <limits>
+
 #include "robot/core/ros_interface.hpp"
 
 
@@ -50,7 +52,8 @@ PathPlanInterface::PathPlanInterface(RclNode& node) :
     path_sub{node.create_subscription<PathMsg>(
         lance::PERCEPTION_PATH_TOPIC,
         rclcpp::SensorDataQoS{},
-        [this](const PathMsg::ConstSharedPtr& msg) { this->last_path = msg; })},
+        [this](const PathMsg::ConstSharedPtr& msg)
+        { this->receivePath(msg); })},
     pplan_control_client{node.create_client<UpdatePathPlanSrv>(
         lance::PERCEPTION_PPLAN_CONTROL_TOPIC)}
 {
@@ -67,9 +70,7 @@ void PathPlanInterface::init(const Vec3f& arena_dest, std::string_view frame_id)
     req->target.pose.position.z = arena_dest.z();
     req->completed = false;
 
-    this->pplan_control_client->async_send_request(
-        req,
-        [](RclClient<UpdatePathPlanSrv>::SharedFuture) {});
+    this->sendRequest(req);
 }
 void PathPlanInterface::init(const PoseStampedMsg& dest)
 {
@@ -77,9 +78,7 @@ void PathPlanInterface::init(const PoseStampedMsg& dest)
     req->target = dest;
     req->completed = false;
 
-    this->pplan_control_client->async_send_request(
-        req,
-        [](RclClient<UpdatePathPlanSrv>::SharedFuture) {});
+    this->sendRequest(req);
 }
 void PathPlanInterface::init(const PointStampedMsg& dest)
 {
@@ -88,19 +87,36 @@ void PathPlanInterface::init(const PointStampedMsg& dest)
     req->target.pose.position = dest.point;
     req->completed = false;
 
-    this->pplan_control_client->async_send_request(
-        req,
-        [](RclClient<UpdatePathPlanSrv>::SharedFuture) {});
+    this->sendRequest(req);
 }
 void PathPlanInterface::cancel()
 {
     auto req = std::make_shared<UpdatePathPlanSrv::Request>();
     req->completed = true;
 
+    this->last_request.reset();
+    this->request_time = -1.;
+    this->acknowledge_time = -1.;
+    const uint64_t number = ++this->request_number;
+
     this->pplan_control_client->async_send_request(
         req,
-        [this](RclClient<UpdatePathPlanSrv>::SharedFuture)
-        { this->last_path = nullptr; });
+        [this, number](RclClient<UpdatePathPlanSrv>::SharedFuture)
+        {
+            // a goal requested after this cancel keeps its path
+            if (number == this->request_number)
+            {
+                this->clearPath();
+            }
+        });
+}
+
+void PathPlanInterface::resend()
+{
+    if (this->last_request)
+    {
+        this->sendRequest(this->last_request);
+    }
 }
 
 bool PathPlanInterface::hasPath() const
@@ -112,6 +128,61 @@ const PathPlanInterface::PathMsg* PathPlanInterface::getPath() const
     return this->last_path ? this->last_path.get() : nullptr;
 }
 
-void PathPlanInterface::clearPath() { this->last_path.reset(); }
+void PathPlanInterface::clearPath()
+{
+    this->last_path.reset();
+    this->path_receive_time = -1.;
+}
+
+bool PathPlanInterface::isPathForCurrentRequest(double settle_s) const
+{
+    return this->last_path && this->acknowledge_time >= 0. &&
+           this->path_receive_time >= this->acknowledge_time + settle_s;
+}
+
+bool PathPlanInterface::isPlanFailed() const
+{
+    return this->last_path && this->last_path->poses.empty();
+}
+
+double PathPlanInterface::pathAge() const
+{
+    return this->path_receive_time < 0.
+               ? std::numeric_limits<double>::infinity()
+               : this->rcl_clock->now().seconds() - this->path_receive_time;
+}
+
+double PathPlanInterface::requestAge() const
+{
+    return this->request_time < 0.
+               ? std::numeric_limits<double>::infinity()
+               : this->rcl_clock->now().seconds() - this->request_time;
+}
+
+
+void PathPlanInterface::sendRequest(
+    const UpdatePathPlanSrv::Request::SharedPtr& request)
+{
+    this->last_request = request;
+    this->request_time = this->rcl_clock->now().seconds();
+    this->acknowledge_time = -1.;
+    const uint64_t number = ++this->request_number;
+
+    this->pplan_control_client->async_send_request(
+        request,
+        [this, number](RclClient<UpdatePathPlanSrv>::SharedFuture)
+        {
+            if (number == this->request_number)
+            {
+                this->acknowledge_time = this->rcl_clock->now().seconds();
+            }
+        });
+}
+
+void PathPlanInterface::receivePath(const PathMsg::ConstSharedPtr& path)
+{
+    this->last_path = path;
+    this->path_receive_time = this->rcl_clock->now().seconds();
+}
 
 };  // namespace lance

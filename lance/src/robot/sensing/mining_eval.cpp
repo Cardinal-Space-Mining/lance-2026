@@ -39,6 +39,8 @@
 
 #include "mining_eval.hpp"
 
+#include <limits>
+
 #include "robot/core/ros_interface.hpp"
 
 
@@ -104,6 +106,7 @@ void MiningEvalInterface::queryArenaFrame(const std::vector<Pose2f>& poses)
     this->eval_id = -1;
     this->offset_dist = PRIMARY_COLLISION_ZONE_LENGTH_OFFSET_<float>;
     this->eval_results.reset();
+    this->request_time = this->rcl_clock->now().seconds();
     this->mining_eval_client->async_send_request(
         req,
         [this](rclcpp::Client<UpdateMiningEvalSrv>::SharedFuture f)
@@ -132,6 +135,7 @@ void MiningEvalInterface::queryRobotFrame()
         (FOOTPRINT_X_MAX_<float> -
          std::min(TRACKS_X_MAX_<float>, TRENCHER_X_MAX_<float>));
     this->eval_results.reset();
+    this->request_time = this->rcl_clock->now().seconds();
     this->mining_eval_client->async_send_request(
         req,
         [this](rclcpp::Client<UpdateMiningEvalSrv>::SharedFuture f)
@@ -145,6 +149,7 @@ void MiningEvalInterface::cancelQuery()
 
     req->completed = true;
     this->eval_id = -1;
+    this->request_time = -1.;
     this->mining_eval_client->async_send_request(
         req,
         [](rclcpp::Client<UpdateMiningEvalSrv>::SharedFuture) {});
@@ -160,6 +165,22 @@ const std::vector<float>* MiningEvalInterface::getDists() const
 {
     return this->eval_results ? &this->eval_results->ranges : nullptr;
 }
+
+double MiningEvalInterface::resultAge() const
+{
+    return this->result_receive_time < 0.
+               ? std::numeric_limits<double>::infinity()
+               : this->rcl_clock->now().seconds() - this->result_receive_time;
+}
+
+double MiningEvalInterface::requestAge() const
+{
+    return this->request_time < 0.
+               ? std::numeric_limits<double>::infinity()
+               : this->rcl_clock->now().seconds() - this->request_time;
+}
+
+uint64_t MiningEvalInterface::resultCount() const { return this->result_count; }
 
 
 void MiningEvalInterface::updateResult(
@@ -177,6 +198,9 @@ void MiningEvalInterface::updateResult(
     {
         this->eval_results->ranges.push_back(r - this->offset_dist);
     }
+
+    this->result_receive_time = this->rcl_clock->now().seconds();
+    this->result_count++;
 }
 
 };  // namespace lance

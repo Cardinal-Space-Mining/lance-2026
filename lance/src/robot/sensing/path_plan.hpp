@@ -77,9 +77,27 @@ public:
     void init(const PointStampedMsg&);
     void cancel();
 
+    /* Sends the last request again (e.g. if it was never answered). */
+    void resend();
+
     bool hasPath() const;
     const PathMsg* getPath() const;
     void clearPath();
+
+    /* Path freshness and origin, by this node's clock at receipt (a clock
+     * offset to perception's machine must not matter). nav_msgs/Path carries
+     * no request id, so a path counts as answering the current request only
+     * if it arrived settle_s after perception acknowledged that request:
+     * one still in flight for the previous goal is ignored. */
+    bool isPathForCurrentRequest(double settle_s) const;
+    /* Perception publishes an empty path when planning fails. */
+    bool isPlanFailed() const;
+    double pathAge() const;     // infinity if none
+    double requestAge() const;  // since the last request; infinity if none
+
+protected:
+    void sendRequest(const UpdatePathPlanSrv::Request::SharedPtr& request);
+    void receivePath(const PathMsg::ConstSharedPtr& path);
 
 protected:
     RclClock::ConstSharedPtr rcl_clock;
@@ -88,6 +106,12 @@ protected:
     RclClientPtr<UpdatePathPlanSrv> pplan_control_client;
 
     PathMsg::ConstSharedPtr last_path{nullptr};
+    UpdatePathPlanSrv::Request::SharedPtr last_request{nullptr};
+
+    uint64_t request_number{0};
+    double request_time{-1.};
+    double acknowledge_time{-1.};
+    double path_receive_time{-1.};
 };
 
 };  // namespace lance
