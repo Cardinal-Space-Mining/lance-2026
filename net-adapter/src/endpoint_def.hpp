@@ -89,9 +89,16 @@ private:
     using StdInt8Adapter = GenericAdapter<std_msgs::msg::Int8>;
     using StdInt32Adapter = GenericAdapter<std_msgs::msg::Int32>;
     using StdFloat32Adapter = GenericAdapter<std_msgs::msg::Float32>;
-    using ClockAdapter = GenericAdapter<rosgraph_msgs::msg::Clock>;
     template<int Compression = 0>
     using BytesAdapter = GenericAdapter<net_adapter::msg::Bytes, Compression>;
+
+    struct ClockRateLimit
+    {
+        static constexpr char const* PARAM_NAME = "max_clock_pub_freq";
+        static constexpr float DEFAULT_FREQ = 100.f;
+    };
+    using ClockAdapter =
+        RateLimitedGenericAdapter<rosgraph_msgs::msg::Clock, ClockRateLimit>;
 
 private:
     template<typename AdapterT, DataFlow D>
@@ -242,11 +249,11 @@ private:
 
 // ---
 
-#define PARAMS_FROM_TOPIC(topic)                                        \
-    *this, zsh, topic, rclcpp::SensorDataQoS{}, this->getQueue(),       \
+#define PARAMS_FROM_TOPIC(topic)                                  \
+    *this, zsh, topic, rclcpp::SensorDataQoS{}, this->getQueue(), \
         &this->bandwidth
-#define PARAMS_FROM_TOPIC_SIM(topic)                                    \
-    *this, zsh, topic, rclcpp::SensorDataQoS{}, this->is_sim,           \
+#define PARAMS_FROM_TOPIC_SIM(topic)                          \
+    *this, zsh, topic, rclcpp::SensorDataQoS{}, this->is_sim, \
         this->getQueue(), &this->bandwidth
 #define PARAMS_FROM_TOPICS(...)                                         \
     *this, zsh, __VA_ARGS__, rclcpp::SensorDataQoS{}, this->getQueue(), \
@@ -294,10 +301,8 @@ EndPointNode<E>::EndPointNode() :
         BANDWIDTH_TOPIC,
         rclcpp::SensorDataQoS{})},
     bandwidth_timer{this->create_wall_timer(
-        std::chrono::duration<double>{util::declare_and_get_param(
-            *this,
-            "bandwidth_pub_period_s",
-            1.0)},
+        std::chrono::duration<double>{
+            util::declare_and_get_param(*this, "bandwidth_pub_period_s", 1.0)},
         [this]()
         {
             net_adapter::msg::NetBandwidth msg;
