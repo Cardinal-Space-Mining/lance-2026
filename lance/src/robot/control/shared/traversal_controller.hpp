@@ -103,9 +103,24 @@ protected:
         POSE,
         ZONE
     };
+    /* Why the controller is holding the robot still instead of driving. */
+    enum class WaitReason
+    {
+        NONE,
+        NO_PATH_YET,  // no path for the current goal (yet)
+        PLAN_FAILED,  // perception reports no route to the goal
+        PATH_STALE,   // no new path within auto_traversal.path_timeout_s
+        TF_STALE      // odometry not updated within tf_timeout_s
+    };
 
 protected:
     bool updateNeedsTraversal(const Vec2f& dest, KeyFrame frame);
+
+    bool waitForPath();
+    bool checkPathAndTf();
+    bool isTfFresh();
+    bool isNearDestination() const;
+    void setWaitReason(WaitReason reason);
 
     bool iterateTraversal(
         const RobotMotorStatus& motor_status,
@@ -138,6 +153,12 @@ protected:
     Vec2f arena_dest_direction{};
     DestinationType destination_type{DestinationType::POINT};
     bool need_traverse{true};
+
+    // point / pose goal as requested (see isNearDestination)
+    Vec2f dest_position{Vec2f::Zero()};
+    KeyFrame dest_frame{KeyFrame::INVALID_FRAME};
+
+    WaitReason wait_reason{WaitReason::NONE};
 
     float prev_left_velocity{0.f};
     float prev_right_velocity{0.f};

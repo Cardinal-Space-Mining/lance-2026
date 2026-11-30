@@ -121,6 +121,15 @@ public:
     template<typename KeyOrStr1, typename KeyOrStr2>
     double getStamp(KeyOrStr1&& from, KeyOrStr2&& to) const;
 
+    /* Seconds since the transform last changed, measured with this node's
+     * clock when refresh() picked up a newer stamp (not against the message
+     * stamp, so a clock offset to the publishing machine doesn't matter).
+     * For robot <-> arena, the older of its two links. Infinity if never
+     * received. Resolution is the refresh period. */
+    double getAge(KeyTf k) const;
+    template<typename KeyOrStr1, typename KeyOrStr2>
+    double getAge(KeyOrStr1&& from, KeyOrStr2&& to) const;
+
     const PoseTf* getTf(KeyTf k) const;
     template<typename KeyOrStr1, typename KeyOrStr2>
     const PoseTf* getTf(KeyOrStr1&& from, KeyOrStr2&& to) const;
@@ -136,9 +145,14 @@ protected:
         PoseTf inv_tf;
 
         double stamp{-1.};
+        double update_time{-1.};  // this node's clock, see getAge()
     };
 
 protected:
+    double linkAge(const TfLink& link, double now) const;
+
+protected:
+    RclClock::ConstSharedPtr rcl_clock;
     Tf2Buffer tf_buffer;
     Tf2Listener tf_listener;
 
@@ -169,6 +183,14 @@ template<typename T1, typename T2>
 double TfCache::getStamp(T1&& from, T2&& to) const
 {
     return this->getStamp(composeKeyTf(
+        this->resolveKeyFrame(std::forward<T1>(from)),
+        this->resolveKeyFrame(std::forward<T2>(to))));
+}
+
+template<typename T1, typename T2>
+double TfCache::getAge(T1&& from, T2&& to) const
+{
+    return this->getAge(composeKeyTf(
         this->resolveKeyFrame(std::forward<T1>(from)),
         this->resolveKeyFrame(std::forward<T2>(to))));
 }

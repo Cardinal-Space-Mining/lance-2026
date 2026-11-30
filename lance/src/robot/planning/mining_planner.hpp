@@ -317,6 +317,9 @@ private:
 
     bool sent_eval_request{false};
     bool sent_validity_request{false};
+    // verdict of the last completed validity check, reported while the next
+    // one is pending (see recheckPathValidity)
+    bool last_path_validity{true};
 
     std::unordered_map<MiningDirection, MiningGridGeometry> grid_geometry;
     // Each previously mined cell matrix is offset by the same amounts as it's corresponding strip map so their indices align.
