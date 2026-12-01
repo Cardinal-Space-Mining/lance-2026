@@ -5,10 +5,12 @@
 # The link's addresses (csm-vm's vmnet host-only network) can be overridden
 # with VM_LINK_HOST_ADDRESS / VM_LINK_GUEST_ADDRESS.
 #
-# Loopback is always used. The link is added only if this machine has one of
-# its addresses, with the other end as the one extra discovery peer: a mac's
-# link interface disappears while its VM is stopped, and then the config is
-# loopback-only instead of sending discovery to a peer that isn't there.
+# If this machine has one of the link's addresses, DDS uses that interface
+# only, with this machine and the other end as discovery peers (processes on
+# the same machine find each other through its own address). Otherwise it is
+# loopback-only, like --local: a mac's link interface disappears while its VM
+# is stopped. Loopback and the link are never combined: with both, Cyclone
+# (11.0, macOS) sent no discovery to the other end at all.
 
 writeVmLinkDdsConfig() {
     local host="${VM_LINK_HOST_ADDRESS:-192.168.18.1}"
@@ -25,19 +27,19 @@ writeVmLinkDdsConfig() {
     fi
 
     local path="${TMPDIR:-/tmp}/cyclonedds-vm-link-$(id -u).xml"
+    local interface="${own:-127.0.0.1}"
     {
         echo '<CycloneDDS>'
         echo '  <Domain>'
         echo '    <General>'
         echo '      <Interfaces>'
-        echo '        <NetworkInterface address="127.0.0.1" />'
-        [[ -n "$own" ]] && echo "        <NetworkInterface address=\"$own\" />"
+        echo "        <NetworkInterface address=\"$interface\" />"
         echo '      </Interfaces>'
         echo '      <AllowMulticast>false</AllowMulticast>'
         echo '    </General>'
         echo '    <Discovery>'
         echo '      <Peers>'
-        echo '        <Peer address="127.0.0.1" />'
+        echo "        <Peer address=\"$interface\" />"
         [[ -n "$peer" ]] && echo "        <Peer address=\"$peer\" />"
         echo '      </Peers>'
         echo '      <ParticipantIndex>auto</ParticipantIndex>'
