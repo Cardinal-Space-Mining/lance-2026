@@ -11,7 +11,16 @@ find_package(std_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 
-find_package(phoenix6 REQUIRED)
+# CTRE ships Phoenix 6 for Linux (and Windows) only. Without it (e.g. on
+# macOS) just the message types are built, for the packages that use them;
+# the drivers then run on a Linux machine or VM.
+find_package(phoenix6 QUIET)
+if(phoenix6_FOUND)
+    set(BUILD_PHOENIX_DRIVERS ON)
+else()
+    set(BUILD_PHOENIX_DRIVERS OFF)
+    message(STATUS "phoenix6 not found: building phoenix_ros_driver messages only")
+endif()
 
 standard_compile_options()
 robot_target()
@@ -37,7 +46,7 @@ rosidl_get_typesupport_target(phoenix_ros_driver_custom_types
     ${PROJECT_NAME} rosidl_typesupport_cpp)
 
 # --- Lance 1 ---------------------------------------------------------
-if(BUILD_LANCE1)
+if(BUILD_LANCE1 AND BUILD_PHOENIX_DRIVERS)
     # --- Phoenix 5 Driver ---------------------------------------------------------
     set(PHX5_EXAMPLE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/Phoenix5-Linux-Example)
     if(${CMAKE_LIBRARY_ARCHITECTURE} STREQUAL "aarch64-linux-gnu")  # aarch64
@@ -76,7 +85,7 @@ if(BUILD_LANCE1)
 endif()
 
 # --- Lance 2 ---------------------------------------------------------
-if(BUILD_LANCE2)
+if(BUILD_LANCE2 AND BUILD_PHOENIX_DRIVERS)
     # --- Phoenix 6 Driver ---------------------------------------------------------
     add_executable(lance2_phx6_driver
         src/lance2/phx6_base.cpp
@@ -102,14 +111,14 @@ ament_export_dependencies(
     rosidl_default_runtime)
 ament_package()
 
-if(BUILD_LANCE1)
+if(BUILD_LANCE1 AND BUILD_PHOENIX_DRIVERS)
     install(TARGETS
         lance1_phx5_driver
         lance1_phx6_driver
         DESTINATION lib/${PROJECT_NAME} )
 endif()   
 
-if(BUILD_LANCE2)
+if(BUILD_LANCE2 AND BUILD_PHOENIX_DRIVERS)
     install(TARGETS
         lance2_phx6_driver
         DESTINATION lib/${PROJECT_NAME} )
@@ -121,17 +130,19 @@ install(DIRECTORY
     scripts
     DESTINATION share/${PROJECT_NAME} )
 
-install(CODE
-    "execute_process(COMMAND cp \
-    ${PHX5_LIB_DIR}/libCTRE_Phoenix.so \
-    ${PHX5_LIB_DIR}/libCTRE_PhoenixCCI.so \
-    ${PHX5_LIB_DIR}/libCTRE_PhoenixTools.so \
-    ${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME}/ )" )
-install(CODE
-    "execute_process(COMMAND patchelf --set-rpath \
-    ${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME} \
-    ${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME}/libCTRE_Phoenix.so )" )
-install(CODE
-    "execute_process(COMMAND patchelf --set-rpath \
-    ${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME} \
-    ${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME}/lance1_phx5_driver )" )
+if(BUILD_LANCE1 AND BUILD_PHOENIX_DRIVERS)
+    install(CODE
+        "execute_process(COMMAND cp \
+        ${PHX5_LIB_DIR}/libCTRE_Phoenix.so \
+        ${PHX5_LIB_DIR}/libCTRE_PhoenixCCI.so \
+        ${PHX5_LIB_DIR}/libCTRE_PhoenixTools.so \
+        ${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME}/ )" )
+    install(CODE
+        "execute_process(COMMAND patchelf --set-rpath \
+        ${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME} \
+        ${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME}/libCTRE_Phoenix.so )" )
+    install(CODE
+        "execute_process(COMMAND patchelf --set-rpath \
+        ${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME} \
+        ${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME}/lance1_phx5_driver )" )
+endif()

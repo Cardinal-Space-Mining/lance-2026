@@ -18,7 +18,9 @@ usage() {
 SCRIPT=$(readlink -f "$0")
 SCRIPTPATH=$(dirname "$SCRIPT")
 
-source "$SCRIPTPATH/../install/setup.bash"
+WORKSPACE=$(dirname "$SCRIPTPATH")
+source "$SCRIPTPATH/project/pixi/activate.sh"
+source "$WORKSPACE/install/setup.bash"
 
 RUN_CANBUS=false
 LOCAL_ONLY_ROS=false

@@ -1,5 +1,9 @@
 #!/bin/bash
 
+SCRIPTPATH=$(dirname "$(readlink -f "$0")")
+WORKSPACE=$(dirname "$SCRIPTPATH")
+source "$SCRIPTPATH/project/pixi/activate.sh"
+
 FREE_MEM_THRESH=$((8 * 1024 * 1024 * 1024))
 BYTES_PER_JOB=$((3 * 1024 * 1024 * 1024))
 
@@ -37,12 +41,17 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
+# Gazebo (csm_sim) isn't available on macOS
+if [[ "$(uname)" == "Darwin" ]]; then
+    SIM_IGNORE="csm_sim"
+fi
+
 if [ "$CLEAN" == "true" ]; then
     rm -rf build install log
     exit 0
 fi
 
-START_TIME=$(date +%s.%N)
+SECONDS=0
 
 colcon build \
     --symlink-install \
@@ -66,7 +75,4 @@ colcon build \
         -DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=ON \
         ${ROBOT_TARGET}
 
-END_TIME=$(date +%s.%N)
-DELTA_TIME=$(echo "$END_TIME - $START_TIME" | bc)
-
-echo ">> Build finished in $DELTA_TIME seconds."
+echo ">> Build finished in $SECONDS seconds."
