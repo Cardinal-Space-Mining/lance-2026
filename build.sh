@@ -10,12 +10,14 @@ BYTES_PER_JOB=$((3 * 1024 * 1024 * 1024))
 if [[ "$(uname)" == "Linux" ]]; then
     AVAIL_MEM=$(awk '/MemAvailable/ { print $2 * 1024 }' /proc/meminfo)
 elif [[ "$(uname)" == "Darwin" ]]; then
-    PAGE_SIZE=$(sysctl -n hw.pagesize)
-    FREE_PAGES=$(vm_stat | awk '/Pages free/ { gsub("\\.", "", $3); print $3 }')
-    AVAIL_MEM=$((FREE_PAGES * PAGE_SIZE))
+    # "Pages free" stays tiny on macOS (spare RAM holds caches and compressed
+    # pages); the kernel's available-memory percentage is what memory_pressure
+    # and Activity Monitor report
+    AVAIL_PERCENT=$(sysctl -n kern.memorystatus_level)
+    AVAIL_MEM=$(($(sysctl -n hw.memsize) * AVAIL_PERCENT / 100))
 fi
 
-if [ "$AVAIL_MEM" -le "$FREE_MEM_THRESH" ]; then
+if [ -n "$AVAIL_MEM" ] && [ "$AVAIL_MEM" -le "$FREE_MEM_THRESH" ]; then
     JOBS=$((AVAIL_MEM / BYTES_PER_JOB))
     THREADS=$(getconf _NPROCESSORS_ONLN)
     if (( JOBS < 1 )); then JOBS=1; fi
