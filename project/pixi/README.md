@@ -24,6 +24,14 @@ manifest here has changed and the environment needs updating.
 `pixi.toml` and `pixi.lock` live at the workspace root, outside `src/`, so
 the environment (`.pixi/`) survives pushes that replace `src/`.
 
+## Split robot (native mac + motor drivers in the VM)
+
+`run.sh --vm-link` is `--local` plus the host-only link between a mac and
+its csm-vm VM (192.168.18.1 / .2, see [`../vm_link_dds.sh`](../vm_link_dds.sh)):
+the mac runs everything but the CAN motor drivers natively, the VM only the
+drivers. Orca scenarios: "Competition run (native mac)" and, without
+hardware, "Split robot, motor sim".
+
 ## How it's used
 
 - `run.sh` and `build.sh` source [`activate.sh`](activate.sh): if the
@@ -36,18 +44,21 @@ the environment (`.pixi/`) survives pushes that replace `src/`.
 
 ## macOS specifics
 
-- **LiDAR driver:** with the macOS application firewall on, the multiScan
-  driver needs an exception, or the sensor's UDP stream is dropped at the
-  socket (no prompt appears for a command-line program). Use the binary's
-  real path; the firewall ignores symlinks, and `--symlink-install` makes
-  `install/.../multiscan_driver` one:
+- **Firewall:** with the macOS application firewall on, incoming UDP to a
+  program it doesn't allow is dropped at the socket (no prompt appears for a
+  command-line program): the multiScan driver gets no scans, and DDS from
+  the mac's VM (`run.sh --vm-link`) never reaches the mac's nodes. Allow the
+  ROS programs by their real paths (the firewall ignores symlinks, and
+  `--symlink-install` links executables into `build/`). Orca's checklist
+  item "Firewall exceptions for ROS programs" checks and fixes this; by hand,
+  for one program:
   ```bash
-  DRIVER="$(readlink -f install/multiscan_driver/lib/multiscan_driver/multiscan_driver)"
-  sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add "$DRIVER"
-  sudo /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp "$DRIVER"
+  P="$(readlink -f install/multiscan_driver/lib/multiscan_driver/multiscan_driver)"
+  sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add "$P"
+  sudo /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp "$P"
   ```
-  Orca's checklist item "LiDAR driver firewall exception" checks and fixes
-  this.
+- **Homebrew:** `brew install rsync` (Orca deploys to the mac with GNU
+  rsync; macOS's openrsync works but shows no progress).
 - **Zenoh:** the environment has zenoh-c/zenoh-cpp 1.10 (conda-forge), while
   Ubuntu machines use 1.8. net_adapter between a native mac and an Ubuntu
   laptop works with this pair (tested with the motor-sim pair scenario).

@@ -1,0 +1,49 @@
+{
+    "label": "Split robot, motor sim",
+    "description": "The native-mac competition layout without hardware: robot control, perception, the lidar driver and net_adapter run natively on the mac, the simulated motors in the mac's VM (in place of the CAN drivers), connected over the host-only link (run.sh --vm-link), plus the driver station. Use it to test the mac <-> VM link and the split before trying it on the robot.",
+    "order": 21,
+    "roles": {
+        "robot": {"label": "Robot mac (native)", "default": "robot-mac"},
+        "motors": {"label": "Motors (VM)", "default": "robot-vm"},
+        "client": {"label": "Driver station", "default": "local"}
+    },
+    "options": {},
+    "processes": [
+        {
+            "key": "motors",
+            "label": "Motor sim",
+            "role": "motors",
+            "lance": {
+                "flags": ["--vm-link"],
+                "args": {"dev": "motor_sim",
+                         "joy_node": "null", "robot_control": "null",
+                         "mission_control": "null", "robot_tf": "null",
+                         "foxglove_bridge": "null"}
+            }
+        },
+        {
+            "key": "robot",
+            "label": "Robot (native)",
+            "role": "robot",
+            "after": ["motors"],
+            "start_delay_s": 2,
+            "lance": {
+                "flags": ["--vm-link"],
+                "args": {"dev": "robot_motor_sim", "motor_sim": "null"},
+                "set": {"redux": {"client_hostname": "{ip:client}"}}
+            }
+        },
+        {
+            "key": "client",
+            "label": "Driver station",
+            "role": "client",
+            "after": ["robot"],
+            "start_delay_s": 2,
+            "lance": {
+                "flags": ["--local"],
+                "args": {"dev": "client_mac_wifi"},
+                "set": {"redux": {"robot_hostname": "{ip:robot}"}}
+            }
+        }
+    ]
+}

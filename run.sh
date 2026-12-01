@@ -7,6 +7,8 @@ usage() {
     echo "Options:"
     echo "  --canbus    Run canbus bringup and shutdown before/after ros nodes"
     echo "  --local     Use cyclonedds middleware with localhost-only discovery"
+    echo "  --vm-link   Like --local, plus the host-only link between a mac and"
+    echo "              its VM (split robot: native mac + motor drivers in the VM)"
     echo "  --help      Print this message"
     echo ""
     echo "Launch Args:"
@@ -24,17 +26,24 @@ source "$WORKSPACE/install/setup.bash"
 
 RUN_CANBUS=false
 LOCAL_ONLY_ROS=false
+VM_LINK=false
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --canbus) RUN_CANBUS=true; shift ;;
         --local) LOCAL_ONLY_ROS=true; shift ;;
+        --vm-link) VM_LINK=true; shift ;;
         --help) usage ;;
         *) break ;;
     esac
 done
 
-if [[ "$LOCAL_ONLY_ROS" == true ]]; then
+if [[ "$VM_LINK" == true ]]; then
+    # localhost plus the mac <-> VM host-only link (project/vm_link_dds.sh)
+    source "$SCRIPTPATH/project/vm_link_dds.sh"
+    export RMW_IMPLEMENTATION="rmw_cyclonedds_cpp"
+    export CYCLONEDDS_URI="file://$(writeVmLinkDdsConfig)"
+elif [[ "$LOCAL_ONLY_ROS" == true ]]; then
     # Set env vars to change dds and disable net discovery
     export RMW_IMPLEMENTATION="rmw_cyclonedds_cpp"
     export CYCLONEDDS_URI="file://$SCRIPTPATH/project/cyclonedds.xml"
