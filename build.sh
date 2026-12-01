@@ -75,4 +75,10 @@ colcon build \
         -DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=ON \
         ${ROBOT_TARGET}
 
+# macOS: give new programs a firewall exception (needs the sudoers rule
+# from Orca's checklist; skipped without it)
+if [[ "$(uname)" == "Darwin" ]]; then
+    "$SCRIPTPATH/project/pixi/allow_firewall.sh" "$WORKSPACE" --non-interactive
+fi
+
 echo ">> Build finished in $SECONDS seconds."

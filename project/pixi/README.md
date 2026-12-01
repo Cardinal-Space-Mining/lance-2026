@@ -50,9 +50,12 @@ hardware, "Split robot, motor sim".
   the mac's VM (`run.sh --vm-link`) never reaches the mac's nodes. Allow the
   ROS programs by their real paths (the firewall ignores symlinks, and
   `--symlink-install` links executables into `build/`). Orca's checklist
-  item "Firewall exceptions for ROS programs" checks and fixes this. A build
-  that changes a program drops its exception, so run the fix again after
-  building. By hand, for one program:
+  item "Firewall exceptions for ROS programs" checks and fixes this, and
+  installs a sudoers rule so `build.sh` allows new programs after each build
+  ([`allow_firewall.sh`](allow_firewall.sh)). Exceptions survive rebuilds;
+  an old entry for a program of the same name (another workspace) keeps the
+  firewall from adding the new path, so the script removes stale ones. By
+  hand, for one program:
   ```bash
   P="$(readlink -f install/multiscan_driver/lib/multiscan_driver/multiscan_driver)"
   sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add "$P"
