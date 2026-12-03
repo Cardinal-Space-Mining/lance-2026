@@ -7,14 +7,22 @@
             "user": "lance",
             "host_key_alias": "robot-mac.orchestrator",
             "routes": [
-                {"host": "10.11.11.34"},
-                {"host": "10.11.11.60"}
+                {
+                    "host": "10.11.11.34"
+                },
+                {
+                    "host": "10.11.11.60"
+                }
             ],
             "config_addresses": {
                 "ip.net1.mac_native_eth": "ethernet",
                 "ip.net1.mac_native_wifi": "wifi"
             },
-            "vm": {"csm_vm_path": "~/code/csm-vm", "guest": "robot-vm"}
+            "vm": {
+                "csm_vm_path": "~/code/csm-vm",
+                "guest": "robot-vm"
+            },
+            "workspace": "~/code/lance-ws"
         },
         {
             "id": "robot-vm",
@@ -25,14 +33,24 @@
             "user": "lance",
             "host_key_alias": "robot-vm.orchestrator",
             "routes": [
-                {"host": "10.11.11.48"},
-                {"host": "10.11.11.15"},
-                {"host": "192.168.18.2", "via": "robot-mac"}
+                {
+                    "host": "10.11.11.48"
+                },
+                {
+                    "host": "10.11.11.15"
+                },
+                {
+                    "host": "192.168.18.2",
+                    "via": "robot-mac"
+                }
             ],
             "config_addresses": {
                 "ip.net1.mac_vm_eth": "ethernet",
                 "ip.net1.mac_vm_wifi": "wifi"
-            }
+            },
+            "setup": [
+                "can"
+            ]
         },
         {
             "id": "mochapanda",
@@ -42,9 +60,13 @@
             "user": "lance",
             "host_key_alias": "mochapanda.orchestrator",
             "routes": [
-                {"host": "10.11.11.13"}
+                {
+                    "host": "10.11.11.13"
+                }
             ],
-            "config_addresses": {"ip.net1.mochapanda": "ethernet"}
+            "config_addresses": {
+                "ip.net1.mochapanda": "ethernet"
+            }
         },
         {
             "id": "frappepanda",
@@ -54,9 +76,13 @@
             "user": "lance",
             "host_key_alias": "frappepanda.orchestrator",
             "routes": [
-                {"host": "10.11.11.14"}
+                {
+                    "host": "10.11.11.14"
+                }
             ],
-            "config_addresses": {"ip.net1.frappepanda": "ethernet"}
+            "config_addresses": {
+                "ip.net1.frappepanda": "ethernet"
+            }
         }
     ]
 }
