@@ -7,10 +7,13 @@ usage: fake_canable.py HOST PORT [STREAM_HZ] [listen]
 With "listen" it only counts the frames it receives, by id, and replies to
 nothing (prints the counts every 5 s).
 """
+import errno
 import socket
 import sys
 import threading
 import time
+
+BIND_TIMEOUT_S = 60.0
 
 
 def serve(connection, stream_hz, listen_only=False):
@@ -87,11 +90,24 @@ def serve(connection, stream_hz, listen_only=False):
     print('connection closed:', stats, flush=True)
 
 
+def listen(host, port):
+    """Binds once the address exists: the mac's end of the container network
+    (192.168.64.1) only appears while a container is running."""
+    deadline = time.monotonic() + BIND_TIMEOUT_S
+    while True:
+        try:
+            return socket.create_server((host, port), reuse_port=False)
+        except OSError as error:
+            if error.errno != errno.EADDRNOTAVAIL or time.monotonic() > deadline:
+                raise
+            time.sleep(0.5)
+
+
 def main():
     host, port = sys.argv[1], int(sys.argv[2])
     stream_hz = float(sys.argv[3]) if len(sys.argv) > 3 else 0.0
     listen_only = len(sys.argv) > 4 and sys.argv[4] == 'listen'
-    server = socket.create_server((host, port), reuse_port=False)
+    server = listen(host, port)
     print('fake CANable on %s:%d, streaming %.0f Hz' % (host, port, stream_hz), flush=True)
     while True:
         connection, address = server.accept()
