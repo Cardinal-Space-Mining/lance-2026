@@ -1,6 +1,6 @@
 {
     "label": "Competition run",
-    "description": "The real thing: robot code on the robot computer (CAN motors, lidar, bag recording) and the driver station with joystick, mission control and Foxglove. Each side is pointed at the other's address automatically.",
+    "description": "The real thing: robot code on the robot computer (CAN motors, lidar, bag recording) and the driver station with joystick, mission control and Foxglove. Each side is pointed at the other's address automatically. The robot computer can be Linux (the robot VM, a LattePanda) or the robot mac itself, natively: there the motor drivers run in the Phoenix container (src/phoenix-driver/container).",
     "order": 10,
     "roles": {
         "robot": {"label": "Robot computer", "default": "robot-vm"},

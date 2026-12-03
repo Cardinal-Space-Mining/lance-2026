@@ -3,6 +3,9 @@
 SCRIPTPATH=$(dirname "$(readlink -f "$0")")
 WORKSPACE=$(dirname "$SCRIPTPATH")
 source "$SCRIPTPATH/project/pixi/activate.sh"
+# colcon builds into the current folder: always the workspace root (build/,
+# install/, log/ next to src/), wherever build.sh was started from
+cd "$WORKSPACE" || exit 1
 
 FREE_MEM_THRESH=$((8 * 1024 * 1024 * 1024))
 BYTES_PER_JOB=$((3 * 1024 * 1024 * 1024))
@@ -81,6 +84,12 @@ colcon build \
 # from Orca's checklist; skipped without it)
 if [[ "$(uname)" == "Darwin" ]]; then
     "$SCRIPTPATH/project/pixi/allow_firewall.sh" "$WORKSPACE" --non-interactive
+fi
+
+# macOS: also build the Phoenix driver for the Phoenix container (run.sh
+# --canbus runs it there), once the container is set up
+if [[ "$(uname)" == "Darwin" ]]; then
+    "$SCRIPTPATH/phoenix-driver/container/phoenix-container.sh" build --if-ready
 fi
 
 echo ">> Build finished in $SECONDS seconds."

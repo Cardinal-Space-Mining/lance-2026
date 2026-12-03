@@ -5,8 +5,8 @@
 #
 # With the firewall on, incoming UDP to a program it doesn't allow is dropped
 # at the socket (no prompt appears for a command-line program): the multiScan
-# driver gets no scans, and DDS from the mac's VM (run.sh --vm-link) never
-# arrives. Exceptions survive rebuilds (by path), but new programs need one,
+# driver gets no scans, and DDS from the Phoenix container (run.sh --canbus)
+# never arrives. Exceptions survive rebuilds (by path), but new programs need one,
 # and a stale entry for a program of the same name (an old build or
 # workspace) keeps the firewall from adding the new path. So build.sh runs
 # this after every build on macOS, non-interactively: that needs the

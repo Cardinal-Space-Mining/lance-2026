@@ -9,11 +9,20 @@
 # WORKSPACE    lance-ws root, mounted at the same path as on the mac
 set -euo pipefail
 
+# The workspace's copy of these scripts wins over the one built into the
+# image, so changing them doesn't need a new image
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKSPACE_COPY="${WORKSPACE:-}/src/phoenix-driver/container"
+if [[ -n "${WORKSPACE:-}" && -f "$WORKSPACE_COPY/phoenix-entry.sh" \
+        && "$SELF_DIR" != "$WORKSPACE_COPY" ]]; then
+    exec "$WORKSPACE_COPY/phoenix-entry.sh" "$@"
+fi
+
 for spec in ${CAN_BRIDGES:-}; do
     interface="${spec%%=*}"
     address="${spec#*=}"
     link="/run/${interface}.tty"
-    python3 /opt/phoenix-container/pty_tcp_bridge.py \
+    python3 "$SELF_DIR/pty_tcp_bridge.py" \
         "${address%:*}" "${address##*:}" "$link" &
     # the bridge makes the terminal once it has reached the mac (up to 30 s)
     for _ in $(seq 310); do [[ -L "$link" ]] && break; sleep 0.1; done
@@ -31,15 +40,15 @@ for spec in ${CAN_BRIDGES:-}; do
     echo "[phoenix-container] $interface <- $address"
 done
 
-# DDS to the mac only, unicast over the container network, the way
-# run.sh --vm-link does it for a VM (the mac's end is the gateway)
+# DDS to the mac only, unicast over the container network (the mac's end is
+# the gateway); run.sh on the mac writes the matching config for its side
 if [[ -n "${WORKSPACE:-}" ]]; then
-    export VM_LINK_HOST_ADDRESS="${DDS_PEER:-$(ip route | awk '/^default/ { print $3 }')}"
-    export VM_LINK_GUEST_ADDRESS="$(ip -4 -o addr show eth0 | awk '{ sub("/.*", "", $4); print $4 }')"
-    source "$WORKSPACE/src/project/vm_link_dds.sh"
+    mac_address="${DDS_PEER:-$(ip route | awk '/^default/ { print $3 }')}"
+    own_address="$(ip -4 -o addr show eth0 | awk '{ sub("/.*", "", $4); print $4 }')"
+    source "$WORKSPACE/src/project/link_dds.sh"
     export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-    export CYCLONEDDS_URI="file://$(writeVmLinkDdsConfig)"
-    echo "[phoenix-container] DDS on $VM_LINK_GUEST_ADDRESS with the mac at $VM_LINK_HOST_ADDRESS"
+    export CYCLONEDDS_URI="file://$(writeLinkDdsConfig "$own_address" "$mac_address")"
+    echo "[phoenix-container] DDS on $own_address with the mac at $mac_address"
 fi
 
 # ROS setup scripts read unset variables

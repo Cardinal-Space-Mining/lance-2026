@@ -39,6 +39,16 @@
             "pragma:derived": "client_panda",
             "robot_hostname": "${ ip.net1.mac_vm_wifi }"
         },
+        "client_mac_native_eth":
+        {
+            "pragma:derived": "client_panda",
+            "robot_hostname": "${ ip.net1.mac_native_eth }"
+        },
+        "client_mac_native_wifi":
+        {
+            "pragma:derived": "client_panda",
+            "robot_hostname": "${ ip.net1.mac_native_wifi }"
+        },
         "client_dev_1":
         {
             "pragma:derived": "client_panda",

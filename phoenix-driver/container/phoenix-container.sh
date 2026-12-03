@@ -4,12 +4,19 @@
 #
 #   phoenix-container.sh kernel        build the CAN-enabled container kernel
 #   phoenix-container.sh image         build the phoenix-driver image
-#   phoenix-container.sh build         colcon build the driver in the image
+#   phoenix-container.sh build [--if-ready]
+#                                      colcon build the driver in the image
+#                                      (--if-ready: skip, with a note, when
+#                                      container or the image isn't set up)
 #   phoenix-container.sh run [ARGS]    serve the CANables, run the driver
 #                                      (ARGS go to phoenix.launch.py)
 #   phoenix-container.sh run --fake [ARGS]
 #                                      the same against a fake CANable that
 #                                      only counts frames (no hardware)
+#   phoenix-container.sh dds-config [TIMEOUT_S]
+#                                      wait for the running container's
+#                                      address, write the mac's DDS config
+#                                      for the container link, print its path
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -25,7 +32,7 @@ FAKE_PORT=47003
 export PATH="/usr/local/bin:$PATH"
 
 usage() {
-    sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 1
 }
 
@@ -58,11 +65,44 @@ buildImage() {
 }
 
 buildDriver() {
+    if [[ "${1:-}" == "--if-ready" ]] && ! { command -v container >/dev/null \
+            && container image inspect "$IMAGE" >/dev/null 2>&1; }; then
+        echo ">> Skipping the Phoenix container's driver: no $IMAGE image" \
+             "(see src/phoenix-driver/container/README.md)"
+        return 0
+    fi
     container run --rm --cpus "$(sysctl -n hw.ncpu)" --memory 4g \
         -v "$WORKSPACE:$WORKSPACE" "$IMAGE" bash -c "cd '$WORKSPACE' && colcon --log-base log-container build \
             --base-paths src/csm-utils src/launch-utils src/phoenix-driver \
             --build-base build-container --install-base install-container \
             --cmake-args -DROBOT_TARGET=LANCE2 -DCMAKE_BUILD_TYPE=Release"
+}
+
+# The running container's IPv4 address; there's no fixed one (`container`
+# 1.7 has no static addresses), so it is read once the container is up
+containerAddress() {
+    container inspect "$NAME" 2>/dev/null | "$MAC_PYTHON" -c '
+import json, sys
+try:
+    network = json.load(sys.stdin)[0]["status"]["networks"][0]
+    print(network["ipv4Address"].split("/")[0])
+except Exception:
+    pass'
+}
+
+writeDdsConfig() {
+    local timeout_s="${1:-60}" address="" tries
+    for (( tries = timeout_s * 2; tries > 0; tries-- )); do
+        address="$(containerAddress)"
+        [[ -n "$address" ]] && break
+        sleep 0.5
+    done
+    if [[ -z "$address" ]]; then
+        echo "The '$NAME' container isn't running (waited ${timeout_s} s)" >&2
+        exit 1
+    fi
+    source "$WORKSPACE/src/project/link_dds.sh"
+    writeLinkDdsConfig "$GATEWAY" "$address"
 }
 
 run() {
@@ -113,7 +153,8 @@ run() {
 case "${1:-}" in
     kernel) buildKernel ;;
     image) buildImage ;;
-    build) buildDriver ;;
+    build) shift; buildDriver "$@" ;;
     run) shift; run "$@" ;;
+    dds-config) shift; writeDdsConfig "$@" ;;
     *) usage ;;
 esac

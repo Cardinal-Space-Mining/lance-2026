@@ -46,18 +46,30 @@ printf '[build]\nrosetta = false\n' >> ~/.config/container/config.toml
 container system stop && container system start
 ```
 
-Then:
+Then, once per mac:
 
 ```bash
 cd src/phoenix-driver/container
-./phoenix-container.sh kernel   # once: the CAN kernel, ~5 min on an M2
-./phoenix-container.sh image    # once per Dockerfile change, ~4 min
-./phoenix-container.sh build    # after driver changes, ~20 s
-./phoenix-container.sh run      # serves the CANables, runs the driver
+./phoenix-container.sh kernel   # the CAN kernel, ~5 min on an M2
+./phoenix-container.sh image    # again after Dockerfile changes, ~4 min
 ```
 
+From then on the workspace's own scripts use it:
+
+- `build.sh` also builds the driver for the container (`phoenix-container.sh
+  build`, ~20 s).
+- `run.sh --canbus` runs the Phoenix drivers the presets select in the
+  container, with the settings lance's config gives them
+  (`phoenix_actions.py` resolves the presets and writes those actions to
+  `build-container/phoenix-actions.json`), and the rest of the launch
+  natively, with DDS over the container link. It stops the container when the
+  launch ends. With `PHOENIX_CONTAINER_FAKE=1` it uses the fake CANable.
+
+`phoenix-container.sh` can also be used by hand:
+
 - `run` passes its arguments to `phoenix.launch.py` (default
-  `phx6_driver:=enabled`, LANCE 2) and stops the container and the CAN server
+  `phx6_driver:=enabled` from the driver's own `config/phoenix.json`; run.sh
+  passes `json_path:=` instead) and stops the container and the CAN server
   on Ctrl-C or SIGTERM.
 - `run --fake` runs against `tools/fake_canable.py` instead of hardware: a
   stand-in CANable that only counts the frames it receives.
@@ -65,10 +77,12 @@ cd src/phoenix-driver/container
   workspace root (the workspace is mounted into the container at the same
   path), apart from the mac's own build.
 - The kernel goes to `~/.local/share/phoenix-container/`.
-- The native stack on the mac reaches the driver with
-  `VM_LINK_HOST_ADDRESS=192.168.64.1 VM_LINK_GUEST_ADDRESS=<container address>
-  ./run.sh --vm-link …`. The container prints its address
-  (`DDS on 192.168.64.x`).
+- `dds-config` waits for the running container's address (it changes from
+  run to run) and writes the mac's DDS config for the container link
+  ([`project/link_dds.sh`](../../project/link_dds.sh)).
+- The entry script and the CAN bridge are built into the image, but when the
+  workspace is mounted its copies run instead, so changing them needs no new
+  image.
 
 ## What's tested
 
@@ -96,8 +110,8 @@ On the M2 mac mini (macOS 26.2, `container` 1.7.1, kernel 6.18.56 + CAN):
   compare control latency with the VM.
 - **Reconnects.** If the CAN server or a CANable goes away, the bridge ends
   and the container has to be restarted.
-- **Orca and run.sh.** A scenario that starts this instead of the VM, and the
-  container's address passed to the mac's `--vm-link` DDS config.
+- **Orca.** Setup checklist items (container, kernel, image) and keeping the
+  robot VM and the container from running at once (both want the CANables).
 - **Starting at power-on.** `container system start` needs the user's launchd
   session; untested from a boot with nobody logged in.
 - **The other drivers.** LANCE 1 (Phoenix 5) isn't built here.

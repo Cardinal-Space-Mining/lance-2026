@@ -4,8 +4,9 @@ lance-ws builds and runs natively on Apple-silicon macs, with ROS 2 Lyrical
 from [RoboStack](https://robostack.github.io) conda packages managed by
 [pixi](https://pixi.sh). Everything builds except `csm_sim` (Gazebo isn't
 available on macOS) and the Phoenix motor drivers: CTRE ships Phoenix 6 for
-Linux only, so `phoenix_ros_driver` builds just its messages there, and the
-drivers keep running on a Linux machine or the mac's VM.
+Linux only, so `phoenix_ros_driver` builds just its messages there. The
+drivers run in the Phoenix container instead, a small Linux VM that
+`run.sh --canbus` starts by itself (see below).
 
 ## Setup
 
@@ -24,13 +25,26 @@ manifest here has changed and the environment needs updating.
 `pixi.toml` and `pixi.lock` live at the workspace root, outside `src/`, so
 the environment (`.pixi/`) survives pushes that replace `src/`.
 
-## Split robot (native mac + motor drivers in the VM)
+## Motors (`run.sh --canbus`)
 
-`run.sh --vm-link` is `--local` plus the host-only link between a mac and
-its csm-vm VM (192.168.18.1 / .2, see [`../vm_link_dds.sh`](../vm_link_dds.sh)):
-the mac runs everything but the CAN motor drivers natively, the VM only the
-drivers. Orca scenarios: "Competition run (native mac)" and, without
-hardware, "Split robot, motor sim".
+On a mac, `run.sh --canbus` runs the Phoenix drivers the presets select
+(LANCE 2's `phx6_driver`) in the Phoenix container
+([`../../phoenix-driver/container`](../../phoenix-driver/container/README.md)),
+with the same settings as on Linux, and everything else natively. It serves
+the CANables plugged into the mac to the container, uses DDS over the link to
+the container only (which includes this machine, so it replaces `--local`),
+and stops the container when the launch ends. Presets without a Phoenix
+driver (motor sim, replay) start no container. `build.sh` builds the
+container's driver too, once the container is set up.
+
+So the competition run is the same command on Linux and on the robot mac:
+
+```bash
+./src/run.sh --canbus --local robot:=lance2_ksc
+```
+
+Without hardware, `PHOENIX_CONTAINER_FAKE=1 ./src/run.sh --canbus ...` runs
+the driver against a stand-in CANable that only counts frames.
 
 ## How it's used
 
@@ -47,7 +61,7 @@ hardware, "Split robot, motor sim".
 - **Firewall:** with the macOS application firewall on, incoming UDP to a
   program it doesn't allow is dropped at the socket (no prompt appears for a
   command-line program): the multiScan driver gets no scans, and DDS from
-  the mac's VM (`run.sh --vm-link`) never reaches the mac's nodes. Allow the
+  the Phoenix container never reaches the mac's nodes. Allow the
   ROS programs by their real paths (the firewall ignores symlinks, and
   `--symlink-install` links executables into `build/`). Orca's checklist
   item "Firewall exceptions for ROS programs" checks and fixes this, and
