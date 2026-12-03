@@ -140,7 +140,7 @@ public:
         int64_t Auto_Feed_Time_Ms = DEFAULT_AUTO_FEED_TIME_MS>
     static constexpr inline int32_t format(
         ControlMode mode,
-        uint8_t opts = ControlOpts::NONE)
+        uint8_t opts = static_cast<uint8_t>(ControlOpts::NONE))
     {
         using namespace std::chrono;
 

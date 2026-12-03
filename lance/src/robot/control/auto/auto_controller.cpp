@@ -134,8 +134,8 @@ void AutoController::iterate(
             this->stage = Stage::TRAVERSE_TO_MINING;
             [[fallthrough]];
         }
-        TRAVERSE_TO_MINING_L:
         case Stage::TRAVERSE_TO_MINING:
+        TRAVERSE_TO_MINING_L:
         {
             this->traversal_controller.iterate(motor_status, commands);
             if (!this->traversal_controller.isFinished())

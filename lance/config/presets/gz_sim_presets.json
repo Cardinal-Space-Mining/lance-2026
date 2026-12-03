@@ -168,7 +168,6 @@
             "pragma:derived": "lance1_ksc",
             "pragma:action_overrides":
             {
-                "gz_sim": "lance1_ucf_right_ms",
                 "mission_control": "lance1_ucf_right_sim"
             }
         },
@@ -177,7 +176,6 @@
             "pragma:derived": "lance1_ksc",
             "pragma:action_overrides":
             {
-                "gz_sim": "lance1_ucf_left_ms",
                 "mission_control": "lance1_ucf_left_sim"
             }
         },
@@ -199,7 +197,6 @@
             "pragma:derived": "lance2_ksc",
             "pragma:action_overrides":
             {
-                "gz_sim": "lance2_ucf_right_ms",
                 "mission_control": "lance2_ucf_right_sim"
             }
         },
@@ -208,7 +205,6 @@
             "pragma:derived": "lance2_ksc",
             "pragma:action_overrides":
             {
-                "gz_sim": "lance2_ucf_left_ms",
                 "mission_control": "lance2_ucf_left_sim"
             }
         }

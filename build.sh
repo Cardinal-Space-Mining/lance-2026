@@ -1,17 +1,23 @@
 #!/bin/bash
 
+SCRIPTPATH=$(dirname "$(readlink -f "$0")")
+WORKSPACE=$(dirname "$SCRIPTPATH")
+source "$SCRIPTPATH/project/pixi/activate.sh"
+
 FREE_MEM_THRESH=$((8 * 1024 * 1024 * 1024))
 BYTES_PER_JOB=$((3 * 1024 * 1024 * 1024))
 
 if [[ "$(uname)" == "Linux" ]]; then
     AVAIL_MEM=$(awk '/MemAvailable/ { print $2 * 1024 }' /proc/meminfo)
 elif [[ "$(uname)" == "Darwin" ]]; then
-    PAGE_SIZE=$(sysctl -n hw.pagesize)
-    FREE_PAGES=$(vm_stat | awk '/Pages free/ { gsub("\\.", "", $3); print $3 }')
-    AVAIL_MEM=$((FREE_PAGES * PAGE_SIZE))
+    # "Pages free" stays tiny on macOS (spare RAM holds caches and compressed
+    # pages); the kernel's available-memory percentage is what memory_pressure
+    # and Activity Monitor report
+    AVAIL_PERCENT=$(sysctl -n kern.memorystatus_level)
+    AVAIL_MEM=$(($(sysctl -n hw.memsize) * AVAIL_PERCENT / 100))
 fi
 
-if [ "$AVAIL_MEM" -le "$FREE_MEM_THRESH" ]; then
+if [ -n "$AVAIL_MEM" ] && [ "$AVAIL_MEM" -le "$FREE_MEM_THRESH" ]; then
     JOBS=$((AVAIL_MEM / BYTES_PER_JOB))
     THREADS=$(getconf _NPROCESSORS_ONLN)
     if (( JOBS < 1 )); then JOBS=1; fi
@@ -37,12 +43,17 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
+# Gazebo (csm_sim) isn't available on macOS
+if [[ "$(uname)" == "Darwin" ]]; then
+    SIM_IGNORE="csm_sim"
+fi
+
 if [ "$CLEAN" == "true" ]; then
     rm -rf build install log
     exit 0
 fi
 
-START_TIME=$(date +%s.%N)
+SECONDS=0
 
 colcon build \
     --symlink-install \
@@ -66,7 +77,10 @@ colcon build \
         -DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=ON \
         ${ROBOT_TARGET}
 
-END_TIME=$(date +%s.%N)
-DELTA_TIME=$(echo "$END_TIME - $START_TIME" | bc)
+# macOS: give new programs a firewall exception (needs the sudoers rule
+# from Orca's checklist; skipped without it)
+if [[ "$(uname)" == "Darwin" ]]; then
+    "$SCRIPTPATH/project/pixi/allow_firewall.sh" "$WORKSPACE" --non-interactive
+fi
 
-echo ">> Build finished in $DELTA_TIME seconds."
+echo ">> Build finished in $SECONDS seconds."

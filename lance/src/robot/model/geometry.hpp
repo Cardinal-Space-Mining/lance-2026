@@ -41,6 +41,7 @@
 
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>

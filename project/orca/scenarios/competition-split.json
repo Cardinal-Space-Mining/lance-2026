@@ -1,0 +1,59 @@
+{
+    "label": "Competition run (native mac)",
+    "description": "The competition run with the robot computer split: lidar driver, perception, robot control, net_adapter and bag recording run natively on the mac (faster, and lower power, than in the VM); only the CAN motor drivers run in the mac's VM, which talks to the mac over the host-only link (run.sh --vm-link). The driver station is as usual.",
+    "order": 11,
+    "roles": {
+        "robot": {"label": "Robot mac (native)", "default": "robot-mac"},
+        "motors": {"label": "Motor drivers (VM)", "default": "robot-vm"},
+        "client": {"label": "Driver station", "default": "local"}
+    },
+    "options": {
+        "robot": {"label": "Robot", "default": "lance2",
+                  "choices": {"lance2": "LANCE-2", "lance1": "LANCE-1"}},
+        "arena": {"label": "Arena", "default": "ksc",
+                  "choices": {"ksc": "KSC", "ucf_left": "UCF left",
+                              "ucf_right": "UCF right"}}
+    },
+    "processes": [
+        {
+            "key": "motors",
+            "label": "Motor drivers",
+            "role": "motors",
+            "lance": {
+                "flags": ["--canbus", "--vm-link"],
+                "args": {"robot": "{robot}_{arena}",
+                         "robot_tf": "null", "robot_control": "null",
+                         "redux": "null", "multiscan_driver": "null",
+                         "perception": "null", "bag_record": "null",
+                         "hopper_fullness": "null"}
+            }
+        },
+        {
+            "key": "robot",
+            "label": "Robot stack (native)",
+            "role": "robot",
+            "after": ["motors"],
+            "start_delay_s": 2,
+            "lance": {
+                "flags": ["--vm-link"],
+                "args": {"robot": "{robot}_{arena}",
+                         "phx6_driver": "null",
+                         "lance1_phx5_driver": "null",
+                         "lance1_phx6_driver": "null"},
+                "set": {"redux": {"client_hostname": "{ip:client}"}}
+            }
+        },
+        {
+            "key": "client",
+            "label": "Driver station",
+            "role": "client",
+            "after": ["robot"],
+            "start_delay_s": 2,
+            "lance": {
+                "flags": ["--local"],
+                "args": {"client": "{robot}_{arena}"},
+                "set": {"redux": {"robot_hostname": "{ip:robot}"}}
+            }
+        }
+    ]
+}

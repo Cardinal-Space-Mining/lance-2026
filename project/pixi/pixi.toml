@@ -1,0 +1,47 @@
+# ROS 2 Lyrical for running lance-ws natively on Apple-silicon macs (RoboStack
+# conda packages). Copied to the workspace root as pixi.toml during setup;
+# run.sh and build.sh enter the environment by themselves. See README.md.
+[workspace]
+name = "lance-ws"
+channels = ["robostack-lyrical", "conda-forge"]
+platforms = [{ name = "macos-arm64", subdir = "osx-arm64", macos = "15.0" }]
+
+[dependencies]
+# ROS
+ros-lyrical-ros-base = "*"
+ros-lyrical-rmw-cyclonedds-cpp = "*"
+ros-lyrical-rosidl-default-generators = "*"
+ros-lyrical-ament-cmake = "*"
+ros-lyrical-std-srvs = "*"
+ros-lyrical-nav-msgs = "*"
+ros-lyrical-visualization-msgs = "*"
+ros-lyrical-diagnostic-msgs = "*"
+ros-lyrical-tf2-ros = "*"
+ros-lyrical-tf2-sensor-msgs = "*"
+ros-lyrical-tf2-geometry-msgs = "*"
+ros-lyrical-pcl-conversions = "*"
+ros-lyrical-cv-bridge = "*"
+ros-lyrical-image-transport = "*"
+ros-lyrical-robot-state-publisher = "*"
+ros-lyrical-rosbag2 = "*"
+ros-lyrical-rosbag2-storage-mcap = "*"
+ros-lyrical-foxglove-bridge = "*"
+ros-lyrical-joy = "*"
+netifaces = "*"                      # launch-utils
+ros-lyrical-zenoh-cpp-vendor = "*"   # net_adapter: zenoh-c
+libzenohcxx = "*"                    # net_adapter: zenoh-cpp headers
+# libraries and build tools
+pcl = "*"
+eigen = "*"
+opencv = "*"
+zstd = "*"
+llvm-openmp = "*"
+numpy = "*"
+colcon-common-extensions = "*"
+cmake = "*"
+ninja = "*"
+cxx-compiler = "*"
+pkg-config = "*"
+
+[activation.env]
+RMW_IMPLEMENTATION = "rmw_cyclonedds_cpp"

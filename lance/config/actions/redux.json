@@ -6,7 +6,7 @@
         "robot":
         {
             "target": "robot",
-            "client_hostname": "${ ip.net1.dev_1 }",
+            "client_hostname": "",
             "max_path_pub_freq": 1.0,
             "is_sim": false,
             "net_batch_size": 1400
@@ -15,7 +15,8 @@
         {
             "pragma:derived": "robot",
             "is_sim": true,
-            "net_delay_s": 0.0
+            "net_delay_s": 0.0,
+            "max_clock_pub_freq": 100.0
         },
 
         "client_panda":
