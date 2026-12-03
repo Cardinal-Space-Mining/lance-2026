@@ -21,7 +21,7 @@ echo "[INFO] Starting CANable bringup..."
 if [[ "$(id -u)" -ne 0 && ! -t 0 ]] \
         && ! sudo -n -l "$(command -v slcand || echo /usr/bin/slcand)" >/dev/null 2>&1; then
     echo "[ERROR] No terminal for a sudo password, and sudo needs one for slcand."
-    echo "        Run this from a terminal, or allow slcand, ip link and pkill"
+    echo "        Run this from a terminal, or allow slcand, ip link and pkill slcand"
     echo "        without a password (orca/docs/machine-setup.md, \"CAN without a"
     echo "        password prompt\")."
     exit 1
@@ -39,6 +39,16 @@ CAN_DEVICES=(
 )
 
 FOUND=0
+
+# Stop slcand left over from an earlier run (a CANable's interface can't be
+# set up again while one still holds it). All of them, by name: sudo-rs
+# (Ubuntu 25.10+) refuses sudoers rules with a wildcard inside an argument,
+# so the sudo rule can't allow "pkill -f slcand.*<interface>".
+if pgrep -x slcand >/dev/null; then
+    echo "[INFO] Stopping slcand left from an earlier run"
+    as_root pkill slcand || true
+    sleep 0.5
+fi
 
 for DEV in /dev/ttyACM*; do
     [ -e "$DEV" ] || continue
@@ -74,7 +84,6 @@ for DEV in /dev/ttyACM*; do
             echo "[INFO] Found $DEV (serial $SERIAL) → $IFACE @ ${BITRATE}bps"
 
             # Clean up old interface
-            as_root pkill -f "slcand.*$IFACE" || true
             as_root ip link delete "$IFACE" 2>/dev/null || true
 
             # Start slcand
