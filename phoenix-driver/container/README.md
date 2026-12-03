@@ -36,7 +36,17 @@ The VM is there for two things:
 
 On a mac with macOS 26 and `container` installed (the signed `.pkg` from the
 [releases](https://github.com/apple/container/releases); then
-`container system start --enable-kernel-install`):
+`container system start --enable-kernel-install`). Without Rosetta, which
+the image doesn't need (it's arm64 only), tell the builder not to use it, or
+`image` fails with "Rosetta is not installed":
+
+```bash
+mkdir -p ~/.config/container
+printf '[build]\nrosetta = false\n' >> ~/.config/container/config.toml
+container system stop && container system start
+```
+
+Then:
 
 ```bash
 cd src/phoenix-driver/container
