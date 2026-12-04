@@ -1,31 +1,61 @@
 #!/bin/bash
+# Bring up each configured CANable plugged in as a SocketCAN interface.
+#
+#   can_bringup.sh           bring them all up (stops leftover slcand first)
+#   can_bringup.sh --watch   from then on, every 2 s, bring up again a
+#                            configured CANable whose interface is gone:
+#                            unplugging one removes its interface, and
+#                            Phoenix 6 picks it up again once it's back.
+#                            Runs until stopped (run.sh --canbus starts it).
 set -euo pipefail
 
+WATCH=false
+if [[ "${1:-}" == "--watch" ]]; then
+    WATCH=true
+fi
+WATCH_PERIOD_S=2
+# Where the CANables appear (overridable for testing)
+TTY_GLOB="${CANABLE_TTY_GLOB:-/dev/ttyACM*}"
+
 # Run a command as root: directly when already root, else through sudo.
-# Without a terminal (started by Orca or at boot) sudo can't ask for a
-# password: -n makes it fail at once instead of waiting.
+# Without a terminal (started by Orca or at boot), or in the background
+# (--watch), sudo can't ask for a password: -n makes it fail at once
+# instead of waiting.
 as_root() {
     if [[ "$(id -u)" -eq 0 ]]; then
         "$@"
-    elif [[ -t 0 ]]; then
+    elif [[ -t 0 && "$WATCH" == false ]]; then
         sudo "$@"
     else
         sudo -n "$@"
     fi
 }
 
-echo "[INFO] Starting CANable bringup..."
+slcandPath() {
+    command -v slcand || echo /usr/bin/slcand
+}
 
 # Without a terminal, sudo must allow these commands without a password.
 # Checked up front, so the failure says what to do.
-if [[ "$(id -u)" -ne 0 && ! -t 0 ]] \
-        && ! sudo -n -l "$(command -v slcand || echo /usr/bin/slcand)" >/dev/null 2>&1; then
-    echo "[ERROR] No terminal for a sudo password, and sudo needs one for slcand."
-    echo "        Run this from a terminal, or allow slcand, ip link and pkill slcand"
-    echo "        without a password (orca/docs/machine-setup.md, \"CAN without a"
-    echo "        password prompt\")."
-    exit 1
-fi
+checkSudo() {
+    if [[ "$(id -u)" -eq 0 ]] || sudo -n -l "$(slcandPath)" >/dev/null 2>&1; then
+        return
+    fi
+    if [[ "$WATCH" == true ]]; then
+        echo "[WARN] Not watching the CANables: sudo needs a password for slcand, so a"
+        echo "       CANable unplugged and plugged in again stays down. Allow slcand and"
+        echo "       ip link without a password (orca/docs/machine-setup.md, \"CAN"
+        echo "       without a password prompt\") to have it brought up again."
+        exit 0
+    fi
+    if [[ ! -t 0 ]]; then
+        echo "[ERROR] No terminal for a sudo password, and sudo needs one for slcand."
+        echo "        Run this from a terminal, or allow slcand, ip link and pkill slcand"
+        echo "        without a password (orca/docs/machine-setup.md, \"CAN without a"
+        echo "        password prompt\")."
+        exit 1
+    fi
+}
 
 # Known CANable vendor:product ID
 CANABLE_VID="16d0"
@@ -38,75 +68,112 @@ CAN_DEVICES=(
     "207B338D3630:canable_C:1000000"
 )
 
-FOUND=0
-
 # Stop slcand left over from an earlier run (a CANable's interface can't be
 # set up again while one still holds it). All of them, by name: sudo-rs
 # (Ubuntu 25.10+) refuses sudoers rules with a wildcard inside an argument,
 # so the sudo rule can't allow "pkill -f slcand.*<interface>".
-if pgrep -x slcand >/dev/null; then
-    echo "[INFO] Stopping slcand left from an earlier run"
-    as_root pkill slcand || true
-    sleep 0.5
-fi
-
-for DEV in /dev/ttyACM*; do
-    [ -e "$DEV" ] || continue
-
-    # echo "[DEBUG] Checking $DEV"
-
-    # Get USB device info
-    USB_PATH=$(udevadm info -q path -n "$DEV")
-    USB_INFO=$(udevadm info -q all -p "$USB_PATH")
-
-    # echo "[DEBUG] USB info for $DEV:"
-    # echo "$USB_INFO"
-
-    VID=$(echo "$USB_INFO" | grep ID_VENDOR_ID | cut -d'=' -f2)
-    PID=$(echo "$USB_INFO" | grep ID_MODEL_ID | cut -d'=' -f2)
-    SERIAL=$(echo "$USB_INFO" | grep ID_SERIAL_SHORT= | cut -d'=' -f2 || true)
-
-    # if [[ -z "${SERIAL:-}" ]]; then
-    #     echo "[WARN] No serial found for $DEV"
-    # fi
-
-    # Skip non-CANable devices
-    if [[ "$VID" != "$CANABLE_VID" || "$PID" != "$CANABLE_PID" ]]; then
-        echo "[INFO] Skipping $DEV: not a known CANable device ($VID:$PID)"
-        continue
+stopLeftoverSlcand() {
+    if pgrep -x slcand >/dev/null; then
+        echo "[INFO] Stopping slcand left from an earlier run"
+        as_root pkill slcand || true
+        sleep 0.5
     fi
+}
 
-    FOUND_DEVICE=false
-    for REC in "${CAN_DEVICES[@]}"; do
-        IFS=":" read -r REC_SERIAL IFACE BITRATE <<< "$REC"
-        if [[ "$SERIAL" == "$REC_SERIAL" ]]; then
-            FOUND_DEVICE=true
-            echo "[INFO] Found $DEV (serial $SERIAL) → $IFACE @ ${BITRATE}bps"
+# The serial number of the CANable at a tty; nothing when it isn't one
+canableSerial() {
+    local usb_info vendor product
+    usb_info="$(udevadm info -q all -p "$(udevadm info -q path -n "$1")")"
+    vendor="$(echo "$usb_info" | grep ID_VENDOR_ID | cut -d'=' -f2)"
+    product="$(echo "$usb_info" | grep ID_MODEL_ID | cut -d'=' -f2)"
+    if [[ "$vendor" == "$CANABLE_VID" && "$product" == "$CANABLE_PID" ]]; then
+        echo "$usb_info" | grep ID_SERIAL_SHORT= | cut -d'=' -f2 || true
+    fi
+}
 
-            # Clean up old interface
-            as_root ip link delete "$IFACE" 2>/dev/null || true
-
-            # Start slcand
-            as_root slcand -o -c -s8 "$DEV" "$IFACE"
-            sleep 0.5
-
-            # Set CAN bitrate and bring up interface
-            as_root ip link set "$IFACE" type can bitrate "$BITRATE"
-            as_root ip link set "$IFACE" up
-            as_root ip link set "$IFACE" txqueuelen 1000
-
-            echo "[OK] $IFACE is up and running."
-            FOUND=$((FOUND+1))
-            break
+# "INTERFACE BITRATE" configured for a serial number; nothing when none is
+configuredInterface() {
+    local record serial interface bitrate
+    for record in "${CAN_DEVICES[@]}"; do
+        IFS=":" read -r serial interface bitrate <<< "$record"
+        if [[ "$1" == "$serial" ]]; then
+            echo "$interface $bitrate"
         fi
     done
+}
 
-    if [ "$FOUND_DEVICE" = false ]; then
-        echo "[INFO] Found CANable $DEV with serial $SERIAL, no mapping configured."
+bringUp() {
+    local device="$1" interface="$2" bitrate="$3"
+    # Clean up old interface
+    as_root ip link delete "$interface" 2>/dev/null || true
+
+    as_root slcand -o -c -s8 "$device" "$interface"
+    sleep 0.5
+
+    # Set CAN bitrate and bring up interface
+    as_root ip link set "$interface" type can bitrate "$bitrate"
+    as_root ip link set "$interface" up
+    as_root ip link set "$interface" txqueuelen 1000
+}
+
+bringUpAll() {
+    local device serial interface bitrate found=0
+    for device in $TTY_GLOB; do
+        [ -e "$device" ] || continue
+        serial="$(canableSerial "$device")"
+        if [[ -z "$serial" ]]; then
+            echo "[INFO] Skipping $device: not a known CANable device"
+            continue
+        fi
+        interface="" bitrate=""
+        read -r interface bitrate <<< "$(configuredInterface "$serial")" || true
+        if [[ -z "$interface" ]]; then
+            echo "[INFO] Found CANable $device with serial $serial, no mapping configured."
+            continue
+        fi
+        echo "[INFO] Found $device (serial $serial) → $interface @ ${bitrate}bps"
+        bringUp "$device" "$interface" "$bitrate"
+        echo "[OK] $interface is up and running."
+        found=$(( found + 1 ))
+    done
+    if [ "$found" -eq 0 ]; then
+        echo "[ERROR] No configured CANable devices found."
+        exit 1
     fi
-done
+}
 
-if [ "$FOUND" -eq 0 ]; then
-    echo "[ERROR] No configured CANable devices found."
-    exit 1
+# Bring up again each configured CANable plugged in whose interface is gone.
+# (The slcand of an unplugged CANable may linger, holding the old tty; it
+# can't be stopped on its own here, see stopLeftoverSlcand, and does no
+# harm: the replugged CANable gets a tty of its own.)
+watchCanables() {
+    local device serial interface bitrate
+    while true; do
+        sleep "$WATCH_PERIOD_S"
+        for device in $TTY_GLOB; do
+            [ -e "$device" ] || continue
+            serial="$(canableSerial "$device" 2>/dev/null)" || continue
+            [[ -n "$serial" ]] || continue
+            interface="" bitrate=""
+            read -r interface bitrate <<< "$(configuredInterface "$serial")" || true
+            if [[ -z "$interface" ]] || ip link show "$interface" >/dev/null 2>&1; then
+                continue
+            fi
+            echo "[INFO] $interface is gone and its CANable is at $device: bringing it up again"
+            if bringUp "$device" "$interface" "$bitrate"; then
+                echo "[OK] $interface is up again."
+            else
+                echo "[WARN] Couldn't bring $interface up again; trying again in ${WATCH_PERIOD_S} s"
+            fi
+        done
+    done
+}
+
+checkSudo
+if [[ "$WATCH" == true ]]; then
+    watchCanables
+else
+    echo "[INFO] Starting CANable bringup..."
+    stopLeftoverSlcand
+    bringUpAll
 fi

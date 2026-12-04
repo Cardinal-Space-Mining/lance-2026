@@ -61,8 +61,14 @@ fi
 # script ends: a normal exit, Ctrl-C, or being stopped (SIGTERM/SIGHUP, e.g.
 # by Orca or a closed terminal). Only SIGKILL skips it.
 CAN_IS_UP=false
+CAN_WATCH_PID=""
 PHOENIX_CONTAINER_PID=""
 shutdown_can() {
+    if [[ -n "$CAN_WATCH_PID" ]]; then
+        kill "$CAN_WATCH_PID" 2>/dev/null
+        wait "$CAN_WATCH_PID" 2>/dev/null
+        CAN_WATCH_PID=""
+    fi
     if [[ "$CAN_IS_UP" == true ]]; then
         CAN_IS_UP=false
         "$SCRIPTPATH/phoenix-driver/scripts/can_shutdown.sh"
@@ -144,6 +150,9 @@ if [[ "$RUN_CANBUS" == true ]]; then
         # (set first, so a bringup that fails halfway is undone too)
         CAN_IS_UP=true
         "$SCRIPTPATH/phoenix-driver/scripts/can_bringup.sh"
+        # brings a CANable up again after it's unplugged and plugged back in
+        "$SCRIPTPATH/phoenix-driver/scripts/can_bringup.sh" --watch &
+        CAN_WATCH_PID=$!
     fi
 fi
 
