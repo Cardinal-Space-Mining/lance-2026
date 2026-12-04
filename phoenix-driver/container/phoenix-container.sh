@@ -28,6 +28,16 @@ NAME="phoenix"
 GATEWAY="192.168.64.1"
 MAC_PYTHON="/usr/bin/python3"
 FAKE_PORT=47003
+# The container's DDS address: a fixed second address it adds to its own,
+# since `container` hands out a new one on every start. The mac's DDS config
+# names only this one, so a restarted container is found again without
+# restarting anything on the mac.
+DDS_ADDRESS="${PHOENIX_CONTAINER_DDS_ADDRESS:-192.168.64.250}"
+# The container (or the CAN server) is started again when it ends on its own;
+# when it keeps ending within QUICK_EXIT_S, `run` gives up
+RESTART_DELAY_S=2
+QUICK_EXIT_S=10
+MAX_QUICK_EXITS=5
 
 export PATH="/usr/local/bin:$PATH"
 
@@ -90,6 +100,8 @@ except Exception:
     pass'
 }
 
+# Waits for the container to be running (it has an address), then writes the
+# mac's DDS config, with the container's fixed DDS address as the peer
 writeDdsConfig() {
     local timeout_s="${1:-60}" address="" tries
     for (( tries = timeout_s * 2; tries > 0; tries-- )); do
@@ -102,7 +114,36 @@ writeDdsConfig() {
         exit 1
     fi
     source "$WORKSPACE/src/project/link_dds.sh"
-    writeLinkDdsConfig "$GATEWAY" "$address"
+    writeLinkDdsConfig "$GATEWAY" "$DDS_ADDRESS"
+}
+
+# Run a command again whenever it ends, until this (background) shell gets
+# SIGTERM, which also stops the command
+superviseServer() {
+    local server_pid=""
+    trap 'kill "$server_pid" 2>/dev/null; exit 0' TERM
+    while true; do
+        "$@" &
+        server_pid=$!
+        wait "$server_pid" || true
+        echo "[WARN] CAN server ended; starting it again" >&2
+        sleep "$RESTART_DELAY_S"
+    done
+}
+
+runContainer() {
+    local kernel="$1" bridges="$2"
+    shift 2
+    container rm -f "$NAME" >/dev/null 2>&1 || true
+    container run --rm --name "$NAME" --kernel "$kernel" --cap-add NET_ADMIN \
+        --cpus 2 --memory 1g -v "$WORKSPACE:$WORKSPACE" \
+        -e CAN_BRIDGES="$bridges" -e WORKSPACE="$WORKSPACE" \
+        -e DDS_ADDRESS="$DDS_ADDRESS" \
+        "$IMAGE" ros2 launch phoenix_ros_driver phoenix.launch.py \
+        "${@:-phx6_driver:=enabled}" &
+    # In the background and waited for: bash runs a trap only once the
+    # foreground command ends, and a signal interrupts `wait` at once
+    wait $!
 }
 
 run() {
@@ -124,7 +165,8 @@ run() {
 
     local bridges server_pid
     if [[ "$fake" == true ]]; then
-        "$MAC_PYTHON" "$SCRIPT_DIR/tools/fake_canable.py" "$GATEWAY" "$FAKE_PORT" 0 listen &
+        superviseServer "$MAC_PYTHON" "$SCRIPT_DIR/tools/fake_canable.py" \
+            "$GATEWAY" "$FAKE_PORT" 0 listen &
         server_pid=$!
         bridges="canable_C=$GATEWAY:$FAKE_PORT"
     else
@@ -132,22 +174,30 @@ run() {
         if [[ -z "$bridges" ]]; then
             echo "[WARN] No configured CANable is plugged in: running without CAN" >&2
         fi
-        "$MAC_PYTHON" "$SCRIPT_DIR/canable_serve.py" --bind "$GATEWAY" &
+        superviseServer "$MAC_PYTHON" "$SCRIPT_DIR/canable_serve.py" --bind "$GATEWAY" &
         server_pid=$!
     fi
     trap 'container stop "$NAME" >/dev/null 2>&1 || true; kill "$server_pid" 2>/dev/null || true' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
-    container rm -f "$NAME" >/dev/null 2>&1 || true
-    container run --rm --name "$NAME" --kernel "$kernel" --cap-add NET_ADMIN \
-        --cpus 2 --memory 1g -v "$WORKSPACE:$WORKSPACE" \
-        -e CAN_BRIDGES="$bridges" -e WORKSPACE="$WORKSPACE" \
-        "$IMAGE" ros2 launch phoenix_ros_driver phoenix.launch.py \
-        "${@:-phx6_driver:=enabled}" &
-    # In the background and waited for: bash runs a trap only once the
-    # foreground command ends, and a signal interrupts `wait` at once
-    wait $!
+    local started quick_exits=0
+    while true; do
+        started=$SECONDS
+        runContainer "$kernel" "$bridges" "$@" || true
+        if (( SECONDS - started < QUICK_EXIT_S )); then
+            quick_exits=$(( quick_exits + 1 ))
+        else
+            quick_exits=0
+        fi
+        if (( quick_exits >= MAX_QUICK_EXITS )); then
+            echo "[ERROR] The phoenix container ended within ${QUICK_EXIT_S} s" \
+                 "$MAX_QUICK_EXITS times in a row: giving up" >&2
+            exit 1
+        fi
+        echo "[WARN] The phoenix container ended; starting it again" >&2
+        sleep "$RESTART_DELAY_S"
+    done
 }
 
 case "${1:-}" in

@@ -41,10 +41,20 @@ for spec in ${CAN_BRIDGES:-}; do
 done
 
 # DDS to the mac only, unicast over the container network (the mac's end is
-# the gateway); run.sh on the mac writes the matching config for its side
+# the gateway); run.sh on the mac writes the matching config for its side.
+# DDS_ADDRESS: a fixed address added next to the one `container` assigned
+# (which changes every start), so the mac finds a restarted container again
 if [[ -n "${WORKSPACE:-}" ]]; then
     mac_address="${DDS_PEER:-$(ip route | awk '/^default/ { print $3 }')}"
-    own_address="$(ip -4 -o addr show eth0 | awk '{ sub("/.*", "", $4); print $4 }')"
+    own_address="$(ip -4 -o addr show eth0 | awk '{ sub("/.*", "", $4); print $4 }' | head -n 1)"
+    if [[ -n "${DDS_ADDRESS:-}" ]]; then
+        # (already there when entering a running container, or when it's
+        # the address `container` assigned)
+        if ! ip -4 -o addr show eth0 | grep -qF " $DDS_ADDRESS/"; then
+            ip addr add "$DDS_ADDRESS/24" dev eth0
+        fi
+        own_address="$DDS_ADDRESS"
+    fi
     source "$WORKSPACE/src/project/link_dds.sh"
     export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
     export CYCLONEDDS_URI="file://$(writeLinkDdsConfig "$own_address" "$mac_address")"

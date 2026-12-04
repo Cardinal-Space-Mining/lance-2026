@@ -77,9 +77,17 @@ From then on the workspace's own scripts use it:
   workspace root (the workspace is mounted into the container at the same
   path), apart from the mac's own build.
 - The kernel goes to `~/.local/share/phoenix-container/`.
-- `dds-config` waits for the running container's address (it changes from
-  run to run) and writes the mac's DDS config for the container link
-  ([`project/link_dds.sh`](../../project/link_dds.sh)).
+- `dds-config` waits for the container to be running and writes the mac's
+  DDS config for the container link
+  ([`project/link_dds.sh`](../../project/link_dds.sh)). `container` gives
+  the container a new address on every start, so the entry adds a fixed
+  second one, `192.168.64.250` (`PHOENIX_CONTAINER_DDS_ADDRESS`), and DDS
+  uses only that one at both ends.
+- `run` starts the container again when it ends on its own (the driver
+  exited or crashed, or its VM died), and the CAN server too; the mac's
+  native nodes find the new container at the same DDS address, about 5 s
+  after it ended. If the container keeps ending within 10 s, `run` gives
+  up after 5 tries.
 - The entry script and the CAN bridge are built into the image, but when the
   workspace is mounted its copies run instead, so changing them needs no new
   image.
@@ -107,6 +115,11 @@ On the M2 mac mini (macOS 26.2, `container` 1.7.1, kernel 6.18.56 + CAN):
   with nothing restarted. Each bridge keeps its CAN interface up meanwhile,
   drops what's sent to it, and repeats slcand's setup (bitrate, open) once
   reconnected, since a replugged CANable comes back closed.
+- With the fake CANable and native ROS on the mac: killing the driver in the
+  container, or the container's VM, the info topics are back on the mac
+  ~5 s later (a new container, a new assigned address, the same DDS
+  address); killing the CAN server, it's started again and the bridge
+  reconnects.
 - `container` runs in the user's launchd session over SSH with nobody logged
   in to the desktop, so Orca can start it.
 
@@ -114,10 +127,10 @@ On the M2 mac mini (macOS 26.2, `container` 1.7.1, kernel 6.18.56 + CAN):
 
 - **Real hardware.** Run with the CANables and motors on the robot mac, and
   compare control latency with the VM.
-- **The container going away.** CANable unplugs and CAN server restarts are
-  handled (the bridge reconnects and sets the adapter up again), but if the
-  container itself stops, nothing restarts it, and a new one gets a new
-  address the mac's DDS config doesn't know.
+- **A clash on the DDS address.** Another container that's handed
+  `192.168.64.250` while this one runs would clash with it (`container`
+  doesn't know about the second address). Only `container build`'s builder
+  runs next to it, and addresses are handed out in order, so it's unlikely.
 - **Orca.** Setup checklist items (container, kernel, image) and keeping the
   robot VM and the container from running at once (both want the CANables).
 - **Starting at power-on.** `container system start` needs the user's launchd
