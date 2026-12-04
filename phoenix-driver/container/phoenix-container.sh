@@ -46,11 +46,24 @@ usage() {
     exit 1
 }
 
+# `container`'s services don't come back by themselves when the mac restarts:
+# start them when they aren't running (they then run until the next restart).
+# --enable-kernel-install, so it asks nothing (under Orca or run.sh there's no
+# terminal to answer); once the default kernel is installed it does nothing.
+ensureServices() {
+    if container system status >/dev/null 2>&1; then
+        return
+    fi
+    echo "[INFO] Starting the container services (container system start)" >&2
+    container system start --enable-kernel-install >&2
+}
+
 kernelPath() {
     ls -t "$DATA_DIR"/vmlinux-*-can 2>/dev/null | head -n 1
 }
 
 buildKernel() {
+    ensureServices
     mkdir -p "$DATA_DIR"
     local work="$DATA_DIR/kernel-build"
     rm -rf "$work" && mkdir -p "$work"
@@ -71,12 +84,19 @@ buildKernel() {
 }
 
 buildImage() {
+    ensureServices
     container build -t "$IMAGE" "$SCRIPT_DIR"
 }
 
 buildDriver() {
-    if [[ "${1:-}" == "--if-ready" ]] && ! { command -v container >/dev/null \
-            && container image inspect "$IMAGE" >/dev/null 2>&1; }; then
+    if [[ "${1:-}" == "--if-ready" ]] && ! command -v container >/dev/null; then
+        echo ">> Skipping the Phoenix container's driver: no container tool" \
+             "(see src/phoenix-driver/container/README.md)"
+        return 0
+    fi
+    ensureServices
+    if [[ "${1:-}" == "--if-ready" ]] \
+            && ! container image inspect "$IMAGE" >/dev/null 2>&1; then
         echo ">> Skipping the Phoenix container's driver: no $IMAGE image" \
              "(see src/phoenix-driver/container/README.md)"
         return 0
@@ -152,6 +172,7 @@ run() {
         fake=true
         shift
     fi
+    ensureServices
     local kernel
     kernel="$(kernelPath)"
     if [[ -z "$kernel" ]]; then

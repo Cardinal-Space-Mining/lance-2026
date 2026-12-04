@@ -36,7 +36,9 @@ The VM is there for two things:
 
 On a mac with macOS 26 and `container` installed (the signed `.pkg` from the
 [releases](https://github.com/apple/container/releases); then
-`container system start --enable-kernel-install`). Without Rosetta, which
+`container system start --enable-kernel-install`; its services don't come
+back after the mac restarts, so every command below starts them first when
+they aren't running). Without Rosetta, which
 the image doesn't need (it's arm64 only), tell the builder not to use it, or
 `image` fails with "Rosetta is not installed":
 
@@ -133,6 +135,7 @@ On the M2 mac mini (macOS 26.2, `container` 1.7.1, kernel 6.18.56 + CAN):
   runs next to it, and addresses are handed out in order, so it's unlikely.
 - **Orca.** Setup checklist items (container, kernel, image) and keeping the
   robot VM and the container from running at once (both want the CANables).
-- **Starting at power-on.** `container system start` needs the user's launchd
-  session; untested from a boot with nobody logged in.
+- **Starting at power-on.** `run` and the build start `container`'s services
+  when they aren't running, which works from an SSH session (and from Orca);
+  untested from a boot with nobody logged in.
 - **The other drivers.** LANCE 1 (Phoenix 5) isn't built here.
