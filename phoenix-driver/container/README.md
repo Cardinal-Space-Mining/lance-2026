@@ -101,6 +101,12 @@ On the M2 mac mini (macOS 26.2, `container` 1.7.1, kernel 6.18.56 + CAN):
   configuration frames, then "Could not transmit" since no motor answers).
 - The driver's topics (`/lance/<motor>/info|faults|ctrl`) reach native ROS on
   the mac, `info` at 20.0 Hz.
+- On the robot mac with real CANables and a Kraken X60: the driver reads and
+  spins the motor; unplugging a CANable (or killing the CAN server) for a few
+  seconds, the driver sees the motor again about two seconds after it's back,
+  with nothing restarted. Each bridge keeps its CAN interface up meanwhile,
+  drops what's sent to it, and repeats slcand's setup (bitrate, open) once
+  reconnected, since a replugged CANable comes back closed.
 - `container` runs in the user's launchd session over SSH with nobody logged
   in to the desktop, so Orca can start it.
 
@@ -108,8 +114,10 @@ On the M2 mac mini (macOS 26.2, `container` 1.7.1, kernel 6.18.56 + CAN):
 
 - **Real hardware.** Run with the CANables and motors on the robot mac, and
   compare control latency with the VM.
-- **Reconnects.** If the CAN server or a CANable goes away, the bridge ends
-  and the container has to be restarted.
+- **The container going away.** CANable unplugs and CAN server restarts are
+  handled (the bridge reconnects and sets the adapter up again), but if the
+  container itself stops, nothing restarts it, and a new one gets a new
+  address the mac's DDS config doesn't know.
 - **Orca.** Setup checklist items (container, kernel, image) and keeping the
   robot VM and the container from running at once (both want the CANables).
 - **Starting at power-on.** `container system start` needs the user's launchd

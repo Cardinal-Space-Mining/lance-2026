@@ -208,7 +208,11 @@ def main():
                for serial, (interface, port) in adapters.items()}
     reported = set()
     while True:
-        plugged = findCanables()
+        try:
+            plugged = findCanables()
+        except Exception as error:  # a bad ioreg answer mustn't end the server
+            print('cannot list the USB devices: %s' % error, flush=True)
+            plugged = {}
         for serial, path in plugged.items():
             server = servers.get(serial)
             if server is None:
