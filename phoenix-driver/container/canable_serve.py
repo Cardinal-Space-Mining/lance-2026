@@ -53,6 +53,16 @@ def findCalloutDevice(entry):
     return None
 
 
+def usbDevices(entries):
+    """Every USB device in the registry entries and below them: `ioreg -r`
+    returns a hub with the devices behind it as its children, not as
+    entries of their own."""
+    for entry in entries:
+        if 'idVendor' in entry:
+            yield entry
+        yield from usbDevices(entry.get('IORegistryEntryChildren', []))
+
+
 def findCanables():
     """{usb serial number: /dev/cu.* path} of the CANables plugged in."""
     output = subprocess.run(
@@ -61,7 +71,7 @@ def findCanables():
     if not output.strip():
         return {}
     devices = {}
-    for entry in plistlib.loads(output):
+    for entry in usbDevices(plistlib.loads(output)):
         if entry.get('idVendor') != CANABLE_VENDOR_ID \
                 or entry.get('idProduct') != CANABLE_PRODUCT_ID:
             continue
