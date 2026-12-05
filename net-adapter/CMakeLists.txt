@@ -83,6 +83,14 @@ target_link_libraries(client_endpoint
 #     rclcpp)
     # csm_metrics)
 
+# --- Tests --------------------------------------------------------------------
+if(BUILD_TESTING)
+    find_package(ament_cmake_gtest REQUIRED)
+    ament_add_gtest(test_delay_queue
+        "test/test_delay_queue.cpp"
+        "src/core/delay_queue.cpp")
+endif()
+
 # --- Export -------------------------------------------------------------------
 
 ament_export_dependencies(
