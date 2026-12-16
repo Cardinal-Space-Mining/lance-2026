@@ -8,9 +8,22 @@ Creates a symlink LINK_PATH -> /dev/pts/N once the mac answers (waits up to
 unplugged, or the server on the mac restarted), the terminal stays, so slcand
 and the CAN interface keep running: what slcand writes meanwhile is dropped,
 the bridge reconnects every half second, and it repeats slcand's setup
-(bitrate, open) to the adapter, which comes back closed.
+(bitrate, open) to the adapter, which comes back closed. A CANable that was
+just plugged in can miss those commands while it starts, so the bridge
+repeats them until the adapter answers (slcan answers each command with a
+carriage return; CAN frames, which only come once it's open, count too).
+
+A CANable can also stop taking part in the bus without going away: after
+its CAN wires were pulled and reconnected while sending, it neither sent nor
+received until its channel was closed and opened again (its firmware doesn't
+recover from bus-off by itself). So when an adapter that was receiving goes
+quiet while slcand keeps sending frames to it, the bridge reopens its channel
+(the same setup again), once a second until frames arrive. While the wires
+are off that does nothing; once they're back the adapter takes part again,
+and anything it had queued meanwhile is dropped rather than sent late.
 """
 import os
+import re
 import selectors
 import socket
 import sys
@@ -19,6 +32,22 @@ import tty
 
 FIRST_CONNECT_TIMEOUT_S = 30.0
 RECONNECT_PERIOD_S = 0.5
+# Repeat the setup until the adapter has answered this many carriage returns
+# (one per command: close, bitrate, open), every REPLAY_PERIOD_S
+REPLAY_PERIOD_S = 0.5
+MAX_REPLAYS = 20
+# Reopen an adapter's channel when nothing has come from it for this long
+# while slcand was sending frames to it
+SILENCE_REOPEN_S = 1.0
+
+# A CAN frame in slcan text: t, T, r or R at the start of a line (a line can
+# also follow the bell an adapter answers a failed command with)
+FRAME_START = re.compile(rb'(?:^|[\r\a])[tTrR]')
+
+
+def carriesFrame(data):
+    """Whether this piece of slcan text holds the start of a CAN frame."""
+    return FRAME_START.search(data) is not None
 # slcan frame commands; anything else slcand sends is a setting
 FRAME_COMMANDS = b'tTrR'
 OPEN_COMMANDS = b'OL'
@@ -51,6 +80,9 @@ class SlcanSetup:
         elif letter == CLOSE_COMMAND:
             self.open_command = None
 
+    def numCommands(self):
+        return 1 + (self.bitrate_command is not None) + (self.open_command is not None)
+
     def replay(self):
         commands = [CLOSE_COMMAND]
         if self.bitrate_command:
@@ -69,6 +101,18 @@ class Bridge:
         self.controller = None
         self.setup = SlcanSetup()
         self.selector = selectors.DefaultSelector()
+        # after a reconnect: answers still expected from the adapter, when the
+        # setup was last sent, and how many times
+        self.answers_needed = 0
+        self.replayed_s = 0.0
+        self.num_replays = 0
+        # receive watchdog: when a frame last came from the adapter, whether
+        # one has since this connection began, whether slcand sent frames
+        # since, and the reopens in the current silence
+        self.received_s = 0.0
+        self.has_received = False
+        self.sent_frames = False
+        self.num_reopens = 0
 
     def log(self, text):
         print('bridge %s:%d: %s' % (self.host, self.port, text), flush=True)
@@ -111,12 +155,51 @@ class Bridge:
     def reconnect(self):
         if not self.connect(RECONNECT_PERIOD_S):
             return
+        self.num_replays = 0
+        self.has_received = False
+        self.sent_frames = False
+        self.log('reconnected')
+        self.sendSetup()
+
+    def sendSetup(self):
         try:
             self.connection.sendall(self.setup.replay())
         except OSError:
             self.disconnect()
             return
-        self.log('reconnected')
+        self.answers_needed = self.setup.numCommands()
+        self.replayed_s = time.monotonic()
+        self.num_replays += 1
+
+    def checkSetupAnswered(self):
+        """Send the setup again if the adapter hasn't answered it in time."""
+        if self.connection is None or self.answers_needed <= 0:
+            return
+        if time.monotonic() - self.replayed_s < REPLAY_PERIOD_S:
+            return
+        if self.num_replays >= MAX_REPLAYS:
+            self.log('the adapter doesn\'t answer its setup; giving up')
+            self.answers_needed = 0
+            return
+        self.sendSetup()
+
+    def checkSilence(self):
+        """Reopen the adapter's channel if it stopped receiving while frames
+        were sent to it (bus-off after its CAN wires were pulled)."""
+        if self.connection is None or not self.has_received \
+                or not self.sent_frames:
+            return
+        now = time.monotonic()
+        if now - self.received_s < SILENCE_REOPEN_S \
+                or now - self.replayed_s < SILENCE_REOPEN_S:
+            return
+        if self.num_reopens == 0:
+            self.log('the adapter went quiet while sending: reopening its '
+                     'channel until frames arrive')
+        self.num_reopens += 1
+        self.num_replays = 0
+        self.sent_frames = False
+        self.sendSetup()
 
     def fromAdapter(self):
         try:
@@ -126,6 +209,18 @@ class Bridge:
         if not data:
             self.disconnect()
             return
+        if carriesFrame(data):
+            self.received_s = time.monotonic()
+            self.has_received = True
+            if self.num_reopens:
+                self.log('the adapter receives again (channel reopened %d '
+                         'times)' % self.num_reopens)
+                self.num_reopens = 0
+        if self.answers_needed > 0:
+            self.answers_needed -= data.count(b'\r')
+            if self.answers_needed <= 0 and self.num_replays > 1:
+                self.log('the adapter answered its setup after %d tries'
+                         % self.num_replays)
         os.write(self.controller, data)
 
     def fromSlcand(self):
@@ -135,6 +230,8 @@ class Bridge:
         except OSError:
             return False
         self.setup.watch(data)
+        if carriesFrame(data):
+            self.sent_frames = True
         if self.connection is not None:
             try:
                 self.connection.sendall(data)
@@ -151,7 +248,14 @@ class Bridge:
                 if self.connection is None and time.monotonic() >= next_attempt:
                     self.reconnect()
                     next_attempt = time.monotonic() + RECONNECT_PERIOD_S
-                timeout = None if self.connection is not None else RECONNECT_PERIOD_S
+                self.checkSetupAnswered()
+                self.checkSilence()
+                if self.connection is None:
+                    timeout = RECONNECT_PERIOD_S
+                elif self.answers_needed > 0 or self.has_received:
+                    timeout = REPLAY_PERIOD_S / 5
+                else:
+                    timeout = None
                 for key, _ in self.selector.select(timeout):
                     if key.data == 'tcp' and self.connection is not None:
                         self.fromAdapter()
