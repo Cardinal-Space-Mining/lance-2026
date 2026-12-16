@@ -5,8 +5,8 @@ csm-vm Ubuntu VM: an [Apple `container`](https://github.com/apple/container)
 (macOS 26), which starts in under a second from a ~315 MB image, with no disk
 image to install or maintain and no USB passthrough.
 
-> **Status: prototype.** Tested on the M2 test mac against a fake CANable and
-> a virtual CAN bus, not yet with real CANables and motors. See
+> **Status:** the robot mac's native runtime (the csm-vm VM is the backup).
+> Drives real Kraken motors through real CANables on the robot mac. See
 > [What's tested](#whats-tested) and [Still to do](#still-to-do).
 
 ## Why it can be light
@@ -34,27 +34,31 @@ The VM is there for two things:
 
 ## Use
 
-On a mac with macOS 26 and `container` installed (the signed `.pkg` from the
-[releases](https://github.com/apple/container/releases); then
-`container system start --enable-kernel-install`; its services don't come
-back after the mac restarts, so every command below starts them first when
-they aren't running). Without Rosetta, which
-the image doesn't need (it's arm64 only), tell the builder not to use it, or
-`image` fails with "Rosetta is not installed":
-
-```bash
-mkdir -p ~/.config/container
-printf '[build]\nrosetta = false\n' >> ~/.config/container/config.toml
-container system stop && container system start
-```
-
-Then, once per mac:
+Needs macOS 26 and `container` at the version `phoenix-container.sh` pins
+(`CONTAINER_VERSION`; the CAN kernel is built from that release's default
+kernel). On a robot mac in Orca's inventory (`"setup": ["can"]`), the setup
+checklist does all of this, one item per step. By hand, once per mac:
 
 ```bash
 cd src/phoenix-driver/container
-./phoenix-container.sh kernel   # the CAN kernel, ~5 min on an M2
-./phoenix-container.sh image    # again after Dockerfile changes, ~4 min
+./phoenix-container.sh install     # the pinned container release (admin password)
+./phoenix-container.sh configure   # Rosetta off for builds (no sudo)
+./phoenix-container.sh kernel      # the CAN kernel, ~5 min
+./phoenix-container.sh image       # the image, ~4 min; again after Dockerfile changes
+./phoenix-container.sh build       # the driver for it (build.sh does this too)
+./phoenix-container.sh status      # what's set up, as key=value lines
 ```
+
+`install` downloads the signed installer from the
+[releases](https://github.com/apple/container/releases), checks its sha256
+and installs it. `configure` exists because without Rosetta, which the image
+doesn't need (it's arm64 only), `container build` fails with "Rosetta is not
+installed" unless the builder is told not to use it. `container`'s services
+don't come back after the mac restarts; every command here starts them when
+they aren't running. `status` changes nothing: it tells whether the kernel
+matches `container`'s current kernel and whether the image was built from
+the current Dockerfile (`image` records a hash of the files it's built
+from).
 
 From then on the workspace's own scripts use it:
 
@@ -69,6 +73,14 @@ From then on the workspace's own scripts use it:
 
 `phoenix-container.sh` can also be used by hand:
 
+- **Phoenix Tuner** (best effort: Tuner over the driver's diagnostic server
+  is unreliable on Linux too; a CANivore on the bus is the dependable way to
+  configure motors). With `diagnostics_port` above 0 in a driver's settings
+  (LANCE 2: set `diagnostics_port` to 1250 for `phx6_driver` in Orca's
+  launch page or scenario, `"set": {"phx6_driver": {"diagnostics_port":
+  1250}}`, or use a preset in lance's `phoenix_driver.json` that sets it),
+  `run` publishes that port on the mac, so Tuner connects to the mac's
+  address as it would to a Linux robot.
 - `run` passes its arguments to `phoenix.launch.py` (default
   `phx6_driver:=enabled` from the driver's own `config/phoenix.json`; run.sh
   passes `json_path:=` instead) and stops the container and the CAN server
@@ -127,14 +139,11 @@ On the M2 mac mini (macOS 26.2, `container` 1.7.1, kernel 6.18.56 + CAN):
 
 ## Still to do
 
-- **Real hardware.** Run with the CANables and motors on the robot mac, and
-  compare control latency with the VM.
+- **Latency against the VM**, measured with motors on the bus.
 - **A clash on the DDS address.** Another container that's handed
   `192.168.64.250` while this one runs would clash with it (`container`
   doesn't know about the second address). Only `container build`'s builder
   runs next to it, and addresses are handed out in order, so it's unlikely.
-- **Orca.** Setup checklist items (container, kernel, image) and keeping the
-  robot VM and the container from running at once (both want the CANables).
 - **Starting at power-on.** `run` and the build start `container`'s services
   when they aren't running, which works from an SSH session (and from Orca);
   untested from a boot with nobody logged in.

@@ -46,6 +46,13 @@ So the competition run is the same command on Linux and on the robot mac:
 Without hardware, `PHOENIX_CONTAINER_FAKE=1 ./src/run.sh --canbus ...` runs
 the driver against a stand-in CANable that only counts frames.
 
+On the robot mac, Orca's setup checklist (`"setup": ["can"]` in the
+inventory) installs and builds what the container needs and sets the lidar
+adapter's address. The robot mac's other runtime, the csm-vm VM, takes the
+CANables and the lidar's adapter over USB passthrough when it starts, so the
+two can't run the robot at once: Orca refuses to start one while the other
+holds them, and offers to shut the VM down.
+
 ## How it's used
 
 - `run.sh` and `build.sh` source [`activate.sh`](activate.sh): if the

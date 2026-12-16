@@ -3,7 +3,7 @@
         {
             "id": "robot-mac",
             "label": "Robot mac",
-            "role": "LANCE-2 mac mini (M4). Hosts the robot VM.",
+            "role": "LANCE-2 mac mini (M4). Runs the robot natively (Phoenix in a container) or hosts the robot VM.",
             "user": "lance",
             "host_key_alias": "robot-mac.orchestrator",
             "routes": [
@@ -22,7 +22,10 @@
                 "csm_vm_path": "~/code/csm-vm",
                 "guest": "robot-vm"
             },
-            "workspace": "~/code/lance-ws"
+            "workspace": "~/code/lance-ws",
+            "setup": [
+                "can"
+            ]
         },
         {
             "id": "robot-vm",
