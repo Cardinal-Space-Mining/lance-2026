@@ -177,7 +177,7 @@ struct Scene
         }
     }
 
-    DEVICE Hit cast(V o, V d, double limit) const
+    DEVICE Hit cast(V o, V d, double limit, bool solidsOnly = false) const
     {
         Hit hit{
             limit,
@@ -230,6 +230,10 @@ struct Scene
             {
                 hit = {enter, n, s.id};
             }
+        }
+        if (solidsOnly)
+        {
+            return hit;
         }
         mesh(o, d, inv, hit, nodes, tris);
         if (links)

@@ -72,8 +72,8 @@ def vehicle(scene):
     scene.planes = np.vstack([scene.planes,*planes])
 
 
-def preset(a, follow=False, span=3.):
-    """North-up perspective or a stabilized rear three-quarter chase camera."""
+def preset(a, follow=False, span=3., nose_up=False):
+    """North-up or nose-up perspective or a stabilized rear three-quarter chase camera."""
     x,y,yaw = a.pose
     if follow:
         target = np.array([x+.16*np.cos(yaw),y+.16*np.sin(yaw),a.base[2]+.17])
@@ -93,6 +93,8 @@ def preset(a, follow=False, span=3.):
     else:
         eye = np.array([x,y,2.42])
         R = np.diag([1.,-1.,-1.])
+        if nose_up:
+            R = rotation(yaw-np.pi/2) @ R
         fov = np.degrees(2*np.arctan(span/(2*eye[2])))
     return R,eye,fov
 

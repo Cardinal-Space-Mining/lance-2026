@@ -41,17 +41,18 @@ Use the left pane in Overhead or Chase, including while paused. The first drag s
 
 | Control | Action |
 | --- | --- |
-| Left drag | Orbit around the robot or the current focus point. Drag down to tilt away from overhead. |
-| Right drag, middle drag or Shift + left drag | Pan along the ground and detach from the robot. |
-| Scroll wheel | Zoom. In free view the zoom follows the point under the pointer. |
+| V | Cycle north-up overhead, nose-up overhead and chase. Nose-up follows turns even after zooming. |
+| Right or left drag | Orbit around the robot or the current focus point. Drag down to tilt away from overhead. |
+| Middle drag or Shift + left drag | Pan along the ground and detach from the robot. |
+| Scroll wheel or + / − | Zoom. In free view the zoom follows the point under the pointer. |
 | Double-click | Center the orbit on a visible rock, trench or other surface using its rendered depth. |
 | Ctrl + left drag | Look around from the camera position. |
 | I / K, J / L, U / O | Move the camera forward/back, left/right, or up/down. Hold Shift to move faster. |
 | 4 or Home | Frame the whole arena. |
-| G | Return to following the robot at the current angle. |
+| G or double middle-click | Return to following the robot at the current angle. |
 | Tab or F11 | Toggle the expanded view. Escape restores both panes. |
 
-In free view the ceiling and near perimeter panels are cut away when necessary. This has no effect on sensor captures. While dragging, the live view uses preview rendering. If paused it refines after the gesture ends.
+In free view the ceiling and near perimeter panels are cut away when necessary. This has no effect on sensor captures. Resize the window to enlarge the driving view. The readout shows the rendered resolution. With CUDA and CAD the preview renders up to 1280 pixels wide while driving and 1920 when paused.
 
 ### Manual response
 
@@ -61,7 +62,7 @@ Manual driving brakes the released axis on the next physics tick. A tap between 
 
 External views automatically use the LANCE 2026 base and hopper visuals in the neighboring `csm-sim/assets/gz/lance2` checkout. The first run reads the Blender COLLADA exports and caches link-local geometry. The team CAD and generated cache stay outside this branch. If unavailable, a procedural robot is used. The view identifies the active model.
 
-Run `LUNARSIM_LANCE2=/path/to/lance2 python3 robot_cad.py` to rebuild the cache after changing the team model or using a different checkout. This importer expects the LANCE 2026 Z-up metre export and the full Git LFS files. It clusters vertices within 4 mm cells. The hopper rotates about the SDF pivot according to the commanded cut. While driving, CUDA rasterizes the CAD into a depth buffer and shadow map and compares that depth with terrain ray hits. Paused and recorded images ray trace the CAD directly. The CAD track assembly is rigid. The rolling contacts represent the belt support, not individually animated CAD rollers. Training sensors retain their simplified self-occlusion geometry.
+Run `LUNARSIM_LANCE2=/path/to/lance2 python3 robot_cad.py` to rebuild the cache after changing the team model or using a different checkout. This importer expects the LANCE 2026 Z-up metre export and the full Git LFS files. It clusters vertices within 4 mm cells. The hopper rotates about the SDF pivot according to the commanded cut. The live CUDA CAD preview rasterizes the robot, rocks and terrain with a single shadow map. Recorded images retain ray tracing. The CAD track assembly is rigid. The rolling contacts represent the belt support, not individually animated CAD rollers. Training sensors retain their simplified self-occlusion geometry.
 
 ### GPU execution
 

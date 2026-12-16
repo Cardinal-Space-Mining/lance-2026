@@ -136,8 +136,11 @@ class CUDA:
         matrix=self.upload(key+'matrix',np.ascontiguousarray(np.vstack([eye,projection]),float))
         pixels=self.buffer(key,w*h*8)
         self.call('cuMemsetD8_v2',pixels,255,ct.c_size_t(w*h*8))
-        n=len(s.cad[1])
-        self.launch('raster',(n+127)//128,I(n),*geometry[-2:],matrix,I(w),I(h),pixels)
+        cad=len(s.cad[1])
+        rocks=len(s.a.tris)
+        rows,cols=s.height.shape
+        n=cad+rocks+2*(rows-1)*(cols-1)
+        self.launch('raster',(n+127)//128,I(n),I(cad),I(rocks),geometry[-2],geometry[-1],geometry[8],geometry[0],geometry[4],matrix,I(w),I(h),pixels)
         return pixels,matrix
 
     def render(self,s,K,w,h,R,o,lights,light_rng,rng,clean):
@@ -163,7 +166,8 @@ class CUDA:
                     self.upload('pigments',pigments),self.upload('color',s.a.color,True),
                     self.upload('labels',s.labels),D(light_rng.uniform(.86,1.14)),
                     I(0 if clean else int(rng.integers(2**31))),I(clean),
-                    *(self.buffer(k,v.nbytes) for k,v in outputs.items()),visible,shadow,projection)
+                    *(self.buffer(k,v.nbytes) for k,v in outputs.items()),visible,shadow,projection,
+                    I(len(s.cad[1]) if s.cad else 0),I(len(s.a.tris)))
         for k,v in outputs.items():
             self.read(k,v)
         return outputs

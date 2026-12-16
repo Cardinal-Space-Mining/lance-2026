@@ -39,7 +39,12 @@
 
 /* CUDA sensor rendering and interactive relief views. */
 // geometry.h is prepended by the runtime compiler.
-__device__ double illuminate(const Scene& s, V p, Hit a, const V* lights)
+__device__ double illuminate(
+    const Scene& s,
+    V p,
+    Hit a,
+    const V* lights,
+    bool preview = false)
 {
     V src = p + a.normal * .0002;
     double e = .16;
@@ -49,7 +54,7 @@ __device__ double illuminate(const Scene& s, V p, Hit a, const V* lights)
         double dist = sqrt(l.dot(l));
         l = l * (1 / dist);
         double cosine = a.normal.dot(l);
-        if (cosine > 0 && !s.cast(src, l, dist).id)
+        if (cosine > 0 && (preview || !s.cast(src, l, dist).id))
         {
             e += cosine * (k ? .32 : 1.60) / (1 + .035 * dist * dist);
         }
@@ -139,10 +144,26 @@ __device__ V worldVector(V v, const V* frame)
 {
     return frame[1] * v.x + frame[2] * v.y + frame[3] * v.z;
 }
+// Match the diagonal and winding used by Scene::cast on the live height grid.
+__device__ void groundFace(int i, int w, const float* z, V& a, V& b, V& c)
+{
+    int cell = i / 2, corner = i % 2;
+    int x = cell % (w - 1) + corner, y = cell / (w - 1) + corner;
+    int k = y * w + x, step = 1 - 2 * corner;
+    a = {.01 * x, .01 * y, z[k]};
+    b = {.01 * (x + step), a.y, z[k + step]};
+    c = {a.x, .01 * (y + step), z[k + step * w]};
+}
+
 extern "C" __global__ void raster(
     int count,
+    int cad,
+    int rocks,
     const Triangle* mesh,
     const V* links,
+    const Triangle* tris,
+    int cols,
+    const float* z,
     const V* matrix,
     int w,
     int h,
@@ -153,11 +174,28 @@ extern "C" __global__ void raster(
     {
         return;
     }
-    const V* f = links + 1 + (i >= int(links[0].y) ? 4 : 0);
-    const Triangle& t = mesh[i];
-    V a = f[0] + worldVector(t.a, f);
-    V b = cameraSpace(a + worldVector(t.u, f), matrix);
-    V c = cameraSpace(a + worldVector(t.v, f), matrix);
+    V a, b, c;
+    if (i < cad)
+    {
+        const V* f = links + 1 + (i >= int(links[0].y) ? 4 : 0);
+        const Triangle& t = mesh[i];
+        a = f[0] + worldVector(t.a, f);
+        b = a + worldVector(t.u, f);
+        c = a + worldVector(t.v, f);
+    }
+    else if (i < cad + rocks)
+    {
+        const Triangle& t = tris[i - cad];
+        a = t.a;
+        b = a + t.u;
+        c = a + t.v;
+    }
+    else
+    {
+        groundFace(i - cad - rocks, cols, z, a, b, c);
+    }
+    b = cameraSpace(b, matrix);
+    c = cameraSpace(c, matrix);
     a = cameraSpace(a, matrix);
     if (a.z < .015 || b.z < .015 || c.z < .015)
     {
@@ -219,7 +257,9 @@ extern "C" __global__ void render(
     unsigned short* instance,
     const Pixel* visible,
     const Pixel* shadow,
-    const V* lightMatrix)
+    const V* lightMatrix,
+    int cad,
+    int rocks)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= width * height)
@@ -230,26 +270,44 @@ extern "C" __global__ void render(
     V o = view[0], d = view[1] * (i % width) + view[2] * (i / width) + view[3];
     double inv = 1 / sqrt(d.dot(d));
     d = d * inv;
-    if (visible)
-    {
-        s.links = nullptr;
-    }
-    Hit a = s.cast(o, d, 20);
+    Hit a = s.cast(o, d, 20, visible != nullptr);
     if (visible && visible[i] != ~Pixel(0))
     {
         double t = __uint_as_float(unsigned(visible[i] >> 32)) / inv;
         if (t < a.t)
         {
-            unsigned index = unsigned(visible[i]);
-            const Triangle& tri = cadTris[index];
-            V n = worldVector(
-                tri.na,
-                links + 1 + (index >= unsigned(links[0].y) ? 4 : 0));
+            int index = int(unsigned(visible[i]));
+            V n;
+            double material = 1;
+            if (index < cad)
+            {
+                const Triangle& tri = cadTris[index];
+                material = tri.id;
+                n = worldVector(
+                    tri.na,
+                    links + 1 + (index >= int(links[0].y) ? 4 : 0));
+            }
+            else if (index < cad + rocks)
+            {
+                const Triangle& tri = tris[index - cad];
+                material = tri.id;
+                V hvec = d.cross(tri.v), rel = o + tri.a * (-1);
+                double det = tri.u.dot(hvec);
+                double u = rel.dot(hvec) / det,
+                       v = d.dot(rel.cross(tri.u)) / det;
+                n = (tri.na * (1 - u - v) + tri.nb * u + tri.nc * v).unit();
+            }
+            else
+            {
+                V origin, b, c;
+                groundFace(index - cad - rocks, w, z, origin, b, c);
+                n = (b + origin * (-1)).cross(c + origin * (-1)).unit();
+            }
             if (n.dot(d) > 0)
             {
                 n = n * (-1);
             }
-            a = {t, n, tri.id};
+            a = {t, n, material};
         }
     }
     V p = o + d * a.t;
@@ -260,7 +318,8 @@ extern "C" __global__ void render(
     instance[i] = id >= 100 ? id - 99 : 0;
     semantic[i] = id >= 100 ? 2 : (id == 1 ? labels[idx] : min(id, 8));
     depth[i] = id ? a.t * inv : 0;
-    double e = id ? illuminate(s, p, a, lights) * exposure : 0;
+    double e =
+        id ? illuminate(s, p, a, lights, visible != nullptr) * exposure : 0;
     if (shadow)
     {
         V q = cameraSpace(p, lightMatrix);

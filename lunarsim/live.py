@@ -19,7 +19,8 @@ from controls import ManualInput, DRIVE_KEYS, MOTION_KEYS
 import robot_cad
 from chassis import AXLES, SIDES
 
-EXTERNAL = ("Overhead","Chase","Orbit")
+PRESETS = ("Overhead","Nose up","Chase")
+EXTERNAL = PRESETS + ("Orbit",)
 ROOT = Path(__file__).parent
 BG, PANEL, INK, MUTED = '#0b1119', '#162330', '#f2f6fa', '#afc0d1'
 TEAL, GOLD = '#58e0cf', '#ffb96e'
@@ -162,9 +163,12 @@ class Simulator:
         self.manual = False
         self.mode, self.view = 'Overhead','Camera'
         self.outline, self.span = True, 3.0
-        self.width = min(610,max(400,(window.winfo_screenwidth()-110)//2))
-        self.height = min(390,int(self.width*.66),max(225,window.winfo_screenheight()-445))
-        self.row = self.height//2
+        sw,sh=window.winfo_screenwidth(),window.winfo_screenheight()
+        window.geometry(f'{int(sw*.94)}x{max(550,sh-120)}')
+        window.minsize(min(1050,sw),min(580,sh))
+        self.sidebar=min(380,max(320,sw//5))
+        self.row=.5
+        self.last_preset='Overhead'
         self.name = start
         self.cad_name = 'LANCE CAD' if robot_cad.model() is not None else 'Proxy'
         self.load(start)
@@ -178,15 +182,25 @@ class Simulator:
         self.button(bar,'Manual',self.drive)
         self.button(bar,'Run plan',lambda:self.load(self.name,self.a.seed))
 
+        self.info = self.label(window,'',INK,11,'top')
+        self.info.pack_configure(side='bottom')
         columns = self.panel(window)
-        left, right = self.panel(columns,'left'), self.panel(columns,'left')
+        columns.pack_configure(fill='both',expand=True)
+        right = self.panel(columns,'right')
+        right.configure(width=self.sidebar+8)
+        right.pack_configure(fill='y')
+        right.pack_propagate(False)
+        left = self.panel(columns,'left')
+        left.pack_configure(fill='both',expand=True)
         toolbar = self.panel(left)
-        for mode in ['Overhead','Chase','Change','Soil','Before']:
+        for mode in ['Overhead','Nose up','Chase','Change','Soil','Before']:
             self.button(toolbar,mode,lambda m=mode:self.terrain(m))
         self.button(toolbar,'Zoom +',lambda:self.zoom(.65))
         self.button(toolbar,'−',lambda:self.zoom(1.5))
         self.button(toolbar,'Outline',self.toggle)
-        self.soil = self.picture(left,self.height)
+        self.soil = self.picture(left,1)
+        self.soil.pack_configure(fill='both',expand=True)
+        self.soil.bind('<Configure>',lambda e:self.changed_camera())
         self.full=tk.Canvas(window,bg=BG,highlightthickness=0)
         self.full.item=self.full.create_image(0,0,anchor='nw')
         self.full.bind('<Configure>',lambda e:self.changed_camera())
@@ -198,22 +212,20 @@ class Simulator:
         self.button(nav,'Expand  Tab',self.expand)
         self.label(nav,'Double-click to focus',MUTED,9)
         self.readout = self.label(left,'',TEAL,11,'top')
-        self.section = self.picture(left,120)
-        self.hint = self.label(left,'',MUTED,10,'top')
-
         toolbar = self.panel(right)
         for view in ['Camera','LiDAR','Rock detail']:
             self.button(toolbar,view,lambda v=view:self.set_view(v))
+        self.sensor = self.picture(right,round(self.sidebar*.55))
+        self.status = self.label(right,'',GOLD,9,'top')
+        toolbar = self.panel(right)
         self.button(toolbar,'Next rock',self.next_rock)
         self.button(toolbar,'Rotate rock',self.orbit)
-        self.sensor = self.picture(right,self.height)
-        self.status = self.label(right,'',GOLD,11,'top')
-        self.label(right,'Drive with W A S D or arrow keys.   Space pauses.',INK,11,'top')
-        self.label(right,'Hold E to dig or Q to dump.   R resets the plan.',INK,11,'top')
-        self.label(right,'Drag to orbit   ·   Right-drag to pan   ·   Scroll to zoom',MUTED,10,'top')
-        self.label(right,'I J K L move camera   ·   U / O up / down   ·   Ctrl-drag to look',MUTED,10,'top')
-        self.motion = self.label(right,'',TEAL,11,'top')
-        self.info = self.label(window,'',INK,11,'top')
+        self.section = self.picture(right,120)
+        self.hint = self.label(right,'',MUTED,9,'top')
+        self.motion = self.label(right,'',TEAL,9,'top')
+        self.label(right,'WASD drive   ·   E dig   ·   Q dump   ·   Space pause',INK,9,'top')
+        self.label(right,'Right drag orbit   ·   Middle pan   ·   Wheel zoom',MUTED,9,'top')
+        self.label(right,'V cycle camera   ·   IJKL move   ·   U/O rise/drop',MUTED,9,'top')
         window.bind('<KeyPress>',self.keydown)
         window.bind('<KeyRelease>',self.keyup)
         window.bind('<FocusOut>',lambda e:window.after_idle(self.focus_lost))
@@ -238,7 +250,7 @@ class Simulator:
         return label
 
     def picture(self,parent,height):
-        canvas = tk.Canvas(parent,width=self.width,height=height,bg=PANEL,highlightthickness=0)
+        canvas = tk.Canvas(parent,width=self.sidebar,height=height,bg=PANEL,highlightthickness=0)
         canvas.pack(pady=2)
         canvas.item = canvas.create_image(0,0,anchor='nw')
         return canvas
@@ -257,7 +269,7 @@ class Simulator:
         self.controls.clear()
         self.nav=Orbit()
         self.drag=self.shown=None
-        if self.mode=='Orbit': self.mode='Overhead'
+        if self.mode=='Orbit': self.mode=self.last_preset
         self.view = 'Rock detail' if name=='Rocks' else 'Camera'
         self.dirty = True
         self.last = self.last_render = time.monotonic()
@@ -285,6 +297,7 @@ class Simulator:
             canvas.bind(f'<B{button}-Motion>',self.drag_move)
             canvas.bind(f'<ButtonRelease-{button}>',self.drag_end)
         canvas.bind('<Double-Button-1>',self.pick_focus)
+        canvas.bind('<Double-Button-2>',lambda e:self.follow_robot() if self.mode in EXTERNAL else None)
         canvas.bind('<MouseWheel>',self.wheel)
         canvas.bind('<Button-4>',self.wheel)
         canvas.bind('<Button-5>',self.wheel)
@@ -309,7 +322,8 @@ class Simulator:
 
     def take_camera(self):
         if self.mode!='Orbit':
-            self.nav.adopt(self.a,preset(self.a,self.mode=='Chase',self.span))
+            nose=self.mode=='Nose up'
+            self.nav.adopt(self.a,preset(self.a,self.mode=='Chase',self.span,nose),nose)
             self.mode='Orbit'
 
     def changed_camera(self):
@@ -335,7 +349,7 @@ class Simulator:
         if self.mode not in EXTERNAL:
             self.select_row(event)
             return
-        action = 'pan' if event.num!=1 or event.state&1 else 'look' if event.state&4 else 'orbit'
+        action = 'pan' if event.num==2 or event.state&1 else 'look' if event.state&4 else 'orbit'
         self.drag=(event.x,event.y,action)
         event.widget.configure(cursor='fleur' if action=='pan' else 'exchange')
 
@@ -370,7 +384,7 @@ class Simulator:
         point=self.point(event)
         if point is None: return
         self.take_camera()
-        self.nav.focus(point)
+        self.nav.focus(self.a,point)
         self.nav.distance=min(self.nav.distance,2.2)
         self.changed_camera()
 
@@ -412,6 +426,9 @@ class Simulator:
             if self.expanded and k=='3': self.expand()
             self.terrain({'1':'Overhead','2':'Chase','3':'Change'}[k])
         elif k in ('home','4'): self.arena_view()
+        elif k=='v': self.terrain(PRESETS[(PRESETS.index(self.last_preset)+1)%len(PRESETS)])
+        elif k in ('equal','plus','kp_add'): self.zoom(.84)
+        elif k in ('minus','kp_subtract'): self.zoom(1/.84)
         elif k=='g': self.follow_robot()
         elif k=='f': self.set_view('Camera')
         elif k=='r': self.load(self.name,self.a.seed)
@@ -421,12 +438,15 @@ class Simulator:
     def terrain(self,m):
         self.mode,self.dirty = m,True
         self.drag=None
-        if m in ("Overhead","Chase"): self.span=3.
+        self.nav.zoom_goal=None
+        if m in PRESETS:
+            self.last_preset=m
+            self.span=3.
 
     def zoom(self,f,anchor=None):
         if self.mode in EXTERNAL:
             self.take_camera()
-            self.nav.zoom(self.a,f,anchor)
+            self.nav.request_zoom(f,anchor)
         else:
             self.span=np.clip(self.span*f,.65,6.88)
         self.changed_camera()
@@ -436,7 +456,7 @@ class Simulator:
         self.dirty = True
 
     def select_row(self,event):
-        self.row = int(np.clip(event.y,0,self.height-1))
+        self.row = np.clip(event.y/max(1,event.widget.winfo_height()),0,1)
         self.dirty = True
 
     def set_view(self,v):
@@ -456,15 +476,18 @@ class Simulator:
 
     def render(self,previous):
         a = self.a
-        w,h = self.width,self.height
+        canvas=self.full if self.expanded else self.soil
+        w,h=max(2,canvas.winfo_width()),max(2,canvas.winfo_height())
         if self.mode in EXTERNAL:
-            if self.expanded:
-                w,h=max(1,self.full.winfo_width()),max(1,self.full.winfo_height())
-            preview=not self.paused or self.drag is not None or bool(self.refine)
-            width = (480 if self.expanded else 400) if cuda_backend.current() else 300
-            if not preview: width=min(960,w)
-            height = max(1,round(width*h/w))
+            moving=not self.paused or self.drag is not None or bool(self.refine)
+            gpu=cuda_backend.current()
+            fast=gpu and self.cad_name=='LANCE CAD'
+            cap=(1280 if fast else 640 if gpu else 320) if moving else (1920 if fast else 960)
+            width=min(w,cap,round(cap*1.78*w/h))
+            height=max(1,round(width*h/w))
+            preview=bool(fast or moving)
             view=self.nav.view(a) if self.mode=='Orbit' else None
+            if self.mode=='Nose up': view=preset(a,nose_up=True)
             frame = observe(a,width,height,self.mode=='Chase',self.span,preview=preview,view=view)
             self.shown=frame
             mode=self.mode
@@ -479,20 +502,21 @@ class Simulator:
                 self.put(self.full,im)
                 return
             self.put(self.soil,im)
-            self.put(self.section,track_profile(a,w))
-            self.readout.config(text=f'{mode}  ·  {self.cad_name}  ·  {a.chassis.speed:+.2f} m/s  ·  Height {a.base[2]*100:+.1f} cm')
+            self.put(self.section,track_profile(a,self.sidebar))
+            self.readout.config(text=f'{mode}  ·  {width}×{height}  ·  {self.cad_name}  ·  {a.chassis.speed:+.2f} m/s  ·  Height {a.base[2]*100:+.1f} cm')
             self.hint.config(text='Rear to front   ·   White = loaded     Gray = unloaded')
         else:
             half = np.array([1,h/w])*self.span/2
             center = np.clip(a.pose[:2],half,[6.88,5]-half)
-            im,initial,z,delta = ground(a,self.mode,center,self.span,self.row,self.outline,w,h)
+            im,initial,z,delta = ground(a,self.mode,center,self.span,min(h-1,int(self.row*h)),self.outline,w,h)
             self.put(self.soil,im)
-            self.put(self.section,section(initial,z))
+            self.put(self.section,section(initial,z).resize((self.sidebar,120)))
             self.readout.config(text=f'{self.mode}  ·  {self.span:.2f} m across     Low {delta.min()*1000:.0f} mm     High {delta.max()*1000:+.0f} mm')
             self.hint.config(text='Drag the section line   ·   Gray = initial     Teal = current')
         pitch,roll = np.degrees(np.arctan(a.grade))
         self.motion.config(text=f'Nose {pitch:+.1f}°     Roll {roll:+.1f}°     Vertical {a.chassis.vertical_accel:+.2f} m/s²')
         if self.paused and self.refine: return
+        w,h=self.sidebar,round(self.sidebar*.55)
         if self.view=='Rock detail':
             img = Image.fromarray(inspect_rock(a,self.index,self.angle,w,h))
             style,parts = a.rocks[self.index]
@@ -508,7 +532,7 @@ class Simulator:
                 draw.rectangle((i,j,i+1,j+1),fill=tuple(PALETTE[c]))
             text = f"LiDAR  ·  {len(s['beam'])} returns   /   Top view, self hits hidden"
         else:
-            width = 400
+            width = w
             height = round(width*h/w)
             rgb = camera(Scene(a),intrinsics(width,height,90),width,height,
                          np.random.default_rng(self.frame))['rgb']
@@ -535,6 +559,8 @@ class Simulator:
         now = time.monotonic()
         delta=min(.1,now-self.camera_time)
         self.camera_time=now
+        if self.mode=='Orbit' and self.nav.advance_zoom(self.a,delta):
+            self.changed_camera()
         if self.keys & MOTION_KEYS:
             self.take_camera()
             self.nav.move(self.a,self.keys,delta)
