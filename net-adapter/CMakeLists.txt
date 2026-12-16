@@ -117,6 +117,9 @@ if(BUILD_TESTING)
         ms136_codec)
     target_compile_definitions(test_ms136_codec PRIVATE
         MS136_FIXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/test/data/ms136_scans.bin")
+    ament_add_gtest(test_delay_queue
+        "test/test_delay_queue.cpp"
+        "src/core/delay_queue.cpp")
 endif()
 
 # --- Export -------------------------------------------------------------------

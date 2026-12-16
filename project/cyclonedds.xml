@@ -1,10 +1,21 @@
 <CycloneDDS>
+  <!-- Localhost only (run.sh local mode). The loopback interface is picked by
+       address because its name differs (lo on Linux, lo0 on macOS). Without
+       multicast, discovery goes to the listed peer: every participant on
+       this machine, one port per participant index. -->
   <Domain>
     <General>
       <Interfaces>
-        <NetworkInterface name="lo" />
+        <NetworkInterface address="127.0.0.1" />
       </Interfaces>
       <AllowMulticast>false</AllowMulticast>
     </General>
+    <Discovery>
+      <Peers>
+        <Peer address="127.0.0.1" />
+      </Peers>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>100</MaxAutoParticipantIndex>
+    </Discovery>
   </Domain>
 </CycloneDDS>
