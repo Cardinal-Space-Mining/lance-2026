@@ -53,6 +53,9 @@ using ZenohPub = ::zenoh::Publisher;
 using ZenohSub = ::zenoh::Subscriber<void>;
 };  // namespace zenoh_aliases
 
+/* A zenoh peer listening on TCP 7447 that also connects to the peer at
+ * `hostname`. With an empty hostname it only listens and the other side
+ * connects: the robot side then pairs with whichever client connects. */
 inline zenoh::Config configDirectConnectTo(
     const std::string& hostname,
     int batch_size = 65535)
@@ -61,7 +64,12 @@ inline zenoh::Config configDirectConnectTo(
     config.insert_json5("mode", "\"peer\"");
     config.insert_json5("scouting/multicast/enabled", "false");
     config.insert_json5("listen/endpoints", "[\"tcp/0.0.0.0:7447\"]");
-    config.insert_json5("connect/endpoints", "[\"tcp/" + hostname + ":7447\"]");
+    if (!hostname.empty())
+    {
+        config.insert_json5(
+            "connect/endpoints",
+            "[\"tcp/" + hostname + ":7447\"]");
+    }
     config.insert_json5(
         "transport/link/tx/batch_size",
         std::to_string(batch_size));

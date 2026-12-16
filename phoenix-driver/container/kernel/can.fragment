@@ -1,0 +1,9 @@
+# Added to the default `container` kernel's config: SocketCAN, and the slcan
+# line discipline that turns a CANable's serial stream into an interface
+CONFIG_CAN=y
+CONFIG_CAN_RAW=y
+CONFIG_CAN_BCM=y
+CONFIG_CAN_DEV=y
+CONFIG_CAN_NETLINK=y
+CONFIG_CAN_SLCAN=y
+CONFIG_CAN_VCAN=y

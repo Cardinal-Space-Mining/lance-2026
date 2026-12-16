@@ -1,0 +1,38 @@
+{
+    "label": "Record LiDAR Rosbag",
+    "description": "Record sensor data for post-processing",
+    "order": 100,
+    "roles": {
+        "machine": {
+            "label": "Machine",
+            "default": "local"
+        }
+    },
+    "options": {
+        "robot": {
+            "label": "Robot",
+            "default": "null",
+            "choices": {
+                "null": "None",
+                "lance": "LANCE-I",
+                "lance2": "LANCE-II"
+            }
+        }
+    },
+    "processes": [
+        {
+            "key": "main",
+            "label": "Driver & Recorder",
+            "role": "machine",
+            "lance": {
+                "flags": [],
+                "args": {
+                    "multiscan_driver": "net2_ghost_annotate",
+                    "foxglove_bridge": "all",
+                    "bag_record": "sensor_data",
+                    "robot_tf": "{robot}"
+                }
+            }
+        }
+    ]
+}
