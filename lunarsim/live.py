@@ -13,10 +13,13 @@ from scipy.ndimage import gaussian_filter, map_coordinates
 from arena import Arena, CELL
 from sensors import Scene, camera, intrinsics, scan
 from replay import PALETTE
-from observer import observe
+from observer import observe, preset
+from navigation import Orbit, pick
+from controls import ManualInput, DRIVE_KEYS, MOTION_KEYS
 import robot_cad
 from chassis import AXLES, SIDES
 
+EXTERNAL = ("Overhead","Chase","Orbit")
 ROOT = Path(__file__).parent
 BG, PANEL, INK, MUTED = '#0b1119', '#162330', '#f2f6fa', '#afc0d1'
 TEAL, GOLD = '#58e0cf', '#ffb96e'
@@ -150,7 +153,12 @@ class Simulator:
         self.win = window
         window.title('LunarSim  /  LANCE')
         window.configure(bg=BG)
-        self.keys = set()
+        self.controls = ManualInput()
+        self.keys = self.controls.held
+        self.releases = {}
+        self.expanded = False
+        self.camera_time = time.monotonic()
+        self.refine = 0.
         self.manual = False
         self.mode, self.view = 'Overhead','Camera'
         self.outline, self.span = True, 3.0
@@ -179,8 +187,16 @@ class Simulator:
         self.button(toolbar,'−',lambda:self.zoom(1.5))
         self.button(toolbar,'Outline',self.toggle)
         self.soil = self.picture(left,self.height)
-        self.soil.bind('<Button-1>',self.select_row)
-        self.soil.bind('<B1-Motion>',self.select_row)
+        self.full=tk.Canvas(window,bg=BG,highlightthickness=0)
+        self.full.item=self.full.create_image(0,0,anchor='nw')
+        self.full.bind('<Configure>',lambda e:self.changed_camera())
+        self.bind_view(self.soil)
+        self.bind_view(self.full)
+        nav=self.panel(left)
+        self.button(nav,'Arena  4',self.arena_view)
+        self.button(nav,'Follow  G',self.follow_robot)
+        self.button(nav,'Expand  Tab',self.expand)
+        self.label(nav,'Double-click to focus',MUTED,9)
         self.readout = self.label(left,'',TEAL,11,'top')
         self.section = self.picture(left,120)
         self.hint = self.label(left,'',MUTED,10,'top')
@@ -189,17 +205,19 @@ class Simulator:
         for view in ['Camera','LiDAR','Rock detail']:
             self.button(toolbar,view,lambda v=view:self.set_view(v))
         self.button(toolbar,'Next rock',self.next_rock)
-        self.button(toolbar,'Orbit',self.orbit)
+        self.button(toolbar,'Rotate rock',self.orbit)
         self.sensor = self.picture(right,self.height)
         self.status = self.label(right,'',GOLD,11,'top')
         self.label(right,'Drive with W A S D or arrow keys.   Space pauses.',INK,11,'top')
         self.label(right,'Hold E to dig or Q to dump.   R resets the plan.',INK,11,'top')
-        self.label(right,'1 overhead     2 chase     3 soil change     F front camera',MUTED,10,'top')
+        self.label(right,'Drag to orbit   ·   Right-drag to pan   ·   Scroll to zoom',MUTED,10,'top')
+        self.label(right,'I J K L move camera   ·   U / O up / down   ·   Ctrl-drag to look',MUTED,10,'top')
         self.motion = self.label(right,'',TEAL,11,'top')
         self.info = self.label(window,'',INK,11,'top')
         window.bind('<KeyPress>',self.keydown)
-        window.bind('<KeyRelease>',lambda e:self.keys.discard(e.keysym.lower()))
-        window.bind('<FocusOut>',lambda e:self.keys.clear())
+        window.bind('<KeyRelease>',self.keyup)
+        window.bind('<FocusOut>',lambda e:window.after_idle(self.focus_lost))
+        window.after(100,window.focus_set)
         window.after(20,self.tick)
 
     def panel(self,parent,side='top'):
@@ -236,7 +254,10 @@ class Simulator:
         self.angle = np.pi
         self.span = 3.0
         self.manual = self.paused = self.blocked = False
-        self.keys.clear()
+        self.controls.clear()
+        self.nav=Orbit()
+        self.drag=self.shown=None
+        if self.mode=='Orbit': self.mode='Overhead'
         self.view = 'Rock detail' if name=='Rocks' else 'Camera'
         self.dirty = True
         self.last = self.last_render = time.monotonic()
@@ -247,31 +268,168 @@ class Simulator:
             self.load(self.name,self.a.seed)
             return
         self.paused = not self.paused
+        self.controls.pending.clear()
         self.dirty = True
 
     def drive(self):
+        if not self.manual:
+            self.a.chassis.speed=self.a.chassis.turn=0.
+            self.last=time.monotonic()-.05
         self.manual = True
         self.paused = False
         self.dirty = True
 
+    def bind_view(self,canvas):
+        for button in (1,2,3):
+            canvas.bind(f'<ButtonPress-{button}>',self.drag_start)
+            canvas.bind(f'<B{button}-Motion>',self.drag_move)
+            canvas.bind(f'<ButtonRelease-{button}>',self.drag_end)
+        canvas.bind('<Double-Button-1>',self.pick_focus)
+        canvas.bind('<MouseWheel>',self.wheel)
+        canvas.bind('<Button-4>',self.wheel)
+        canvas.bind('<Button-5>',self.wheel)
+
+    def expand(self):
+        if self.expanded:
+            self.expanded=False
+            self.full.place_forget()
+            self.full.configure(cursor="")
+            self.win.attributes('-fullscreen',False)
+        else:
+            if self.mode not in EXTERNAL: self.terrain('Overhead')
+            self.expanded=True
+            self.win.attributes('-fullscreen',True)
+            self.full.place(x=0,y=0,relwidth=1,relheight=1)
+            self.full.tk.call('raise', self.full._w)
+        self.win.update_idletasks()
+        self.drag=None
+        self.win.focus_set()
+        self.dirty=True
+        return 'break'
+
+    def take_camera(self):
+        if self.mode!='Orbit':
+            self.nav.adopt(self.a,preset(self.a,self.mode=='Chase',self.span))
+            self.mode='Orbit'
+
+    def changed_camera(self):
+        self.refine=time.monotonic()+.22
+        self.dirty=True
+
+    def arena_view(self):
+        canvas=self.full if self.expanded else self.soil
+        self.nav.arena(canvas.winfo_width(),canvas.winfo_height())
+        self.mode='Orbit'
+        self.changed_camera()
+
+    def follow_robot(self):
+        self.take_camera()
+        self.nav.following=True
+        self.nav.offset=np.array([0.,0.,.22])
+        self.nav.distance=np.clip(self.nav.distance,1.25,4.)
+        self.nav.elevation=max(.15,self.nav.elevation)
+        self.changed_camera()
+
+    def drag_start(self,event):
+        self.win.focus_set()
+        if self.mode not in EXTERNAL:
+            self.select_row(event)
+            return
+        action = 'pan' if event.num!=1 or event.state&1 else 'look' if event.state&4 else 'orbit'
+        self.drag=(event.x,event.y,action)
+        event.widget.configure(cursor='fleur' if action=='pan' else 'exchange')
+
+    def drag_move(self,event):
+        if self.mode not in EXTERNAL:
+            self.select_row(event)
+            return
+        if self.drag is None: return
+        x,y,action=self.drag
+        dx,dy=event.x-x,event.y-y
+        self.drag=(event.x,event.y,action)
+        self.take_camera()
+        if action=='pan':
+            self.nav.pan(self.a,dx,dy,event.widget.winfo_width())
+        else:
+            self.nav.rotate(self.a,dx,dy,look=action=='look')
+        self.changed_camera()
+
+    def drag_end(self,event):
+        self.drag=None
+        event.widget.configure(cursor='')
+        self.changed_camera()
+
+    def point(self,event):
+        if self.shown is None: return None
+        return pick(self.shown,event.x,event.y,event.widget.winfo_width(),event.widget.winfo_height())
+
+    def pick_focus(self,event):
+        if self.mode not in EXTERNAL:
+            self.select_row(event)
+            return
+        point=self.point(event)
+        if point is None: return
+        self.take_camera()
+        self.nav.focus(point)
+        self.nav.distance=min(self.nav.distance,2.2)
+        self.changed_camera()
+
+    def wheel(self,event):
+        steps=1 if event.num==4 else -1 if event.num==5 else np.clip(event.delta/120,-4,4)
+        self.zoom(.84**steps,self.point(event) if self.mode in EXTERNAL else None)
+        return 'break'
+
+    def focus_lost(self):
+        if self.win.focus_get() is not None: return
+        self.controls.clear()
+        self.drag=None
+        for canvas in (self.soil,self.full):
+            canvas.configure(cursor='')
+        if self.manual:
+            self.a.chassis.speed=self.a.chassis.turn=0.
+            self.paused=True
+            self.dirty=True
+
+    def keyup(self,event):
+        # X11 auto-repeat emits a release/press pair in a single event batch.
+        k=event.keysym.lower()
+        if k not in self.releases:
+            self.releases[k]=self.win.after(1,self.finish_release,k)
+
+    def finish_release(self,k):
+        self.releases.pop(k,None)
+        self.controls.release(k)
+
     def keydown(self,event):
-        k = event.keysym.lower()
-        if k in self.keys: return
+        k=event.keysym.lower()
+        if k in self.releases:
+            self.win.after_cancel(self.releases.pop(k))
+        if k in self.keys: return 'break'
+        self.controls.press(k)
         if k=='space': self.pause()
-        elif k in ('1','2','3'): self.terrain({'1':'Overhead','2':'Chase','3':'Change'}[k])
+        elif k in ('tab','f11') or (k=='escape' and self.expanded): return self.expand()
+        elif k in ('1','2','3'):
+            if self.expanded and k=='3': self.expand()
+            self.terrain({'1':'Overhead','2':'Chase','3':'Change'}[k])
+        elif k in ('home','4'): self.arena_view()
+        elif k=='g': self.follow_robot()
         elif k=='f': self.set_view('Camera')
         elif k=='r': self.load(self.name,self.a.seed)
-        elif k in ('w','a','s','d','up','down','left','right','q','e'):
-            self.drive()
-        self.keys.add(k)
+        elif k in DRIVE_KEYS: self.drive()
+        return 'break'
 
     def terrain(self,m):
         self.mode,self.dirty = m,True
-        if m in ("Overhead","Chase"): self.span = max(1.95,self.span)
+        self.drag=None
+        if m in ("Overhead","Chase"): self.span=3.
 
-    def zoom(self,f):
-        self.span = np.clip(self.span*f,1.95 if self.mode in ('Overhead','Chase') else .65,6.88)
-        self.dirty = True
+    def zoom(self,f,anchor=None):
+        if self.mode in EXTERNAL:
+            self.take_camera()
+            self.nav.zoom(self.a,f,anchor)
+        else:
+            self.span=np.clip(self.span*f,.65,6.88)
+        self.changed_camera()
 
     def toggle(self):
         self.outline = not self.outline
@@ -294,22 +452,35 @@ class Simulator:
 
     def command(self):
         if not self.manual: return self.commands[self.frame]
-        k = self.keys
-        v = (int(bool(k&{'w','up'}))-int(bool(k&{'s','down'})))*(.08 if 'e' in k else .29)
-        turn = (int(bool(k&{'a','left'}))-int(bool(k&{'d','right'})))*.22
-        return v-turn,v+turn,.09 if 'e' in k else 0,'q' in k
+        return self.controls.sample(self.a.chassis)
 
     def render(self,previous):
         a = self.a
         w,h = self.width,self.height
-        if self.mode in ('Overhead','Chase'):
-            width = w if self.paused else (400 if cuda_backend.current() else 300)
-            height = round(width*h/w)
-            frame = observe(a,width,height,self.mode=='Chase',self.span,preview=not self.paused)
+        if self.mode in EXTERNAL:
+            if self.expanded:
+                w,h=max(1,self.full.winfo_width()),max(1,self.full.winfo_height())
+            preview=not self.paused or self.drag is not None or bool(self.refine)
+            width = (480 if self.expanded else 400) if cuda_backend.current() else 300
+            if not preview: width=min(960,w)
+            height = max(1,round(width*h/w))
+            view=self.nav.view(a) if self.mode=='Orbit' else None
+            frame = observe(a,width,height,self.mode=='Chase',self.span,preview=preview,view=view)
+            self.shown=frame
+            mode=self.mode
+            if mode=='Orbit':
+                mode='Orbit · follow' if self.nav.following else 'Orbit · free'
             im = Image.fromarray(frame['rgb']).resize((w,h),Image.Resampling.BILINEAR)
+            if self.expanded:
+                draw=ImageDraw.Draw(im)
+                state='Paused' if self.paused else ('Manual' if self.manual else self.name)
+                draw.rectangle((10,10,440,37),fill=BG)
+                draw.text((20,16),f'{state}   {a.chassis.speed:+.2f} m/s   {mode}   G follow   Esc exit',fill=TEAL)
+                self.put(self.full,im)
+                return
             self.put(self.soil,im)
             self.put(self.section,track_profile(a,w))
-            self.readout.config(text=f'{self.mode}  ·  {self.cad_name}  ·  {a.chassis.speed:+.2f} m/s  ·  Height {a.base[2]*100:+.1f} cm')
+            self.readout.config(text=f'{mode}  ·  {self.cad_name}  ·  {a.chassis.speed:+.2f} m/s  ·  Height {a.base[2]*100:+.1f} cm')
             self.hint.config(text='Rear to front   ·   White = loaded     Gray = unloaded')
         else:
             half = np.array([1,h/w])*self.span/2
@@ -321,6 +492,7 @@ class Simulator:
             self.hint.config(text='Drag the section line   ·   Gray = initial     Teal = current')
         pitch,roll = np.degrees(np.arctan(a.grade))
         self.motion.config(text=f'Nose {pitch:+.1f}°     Roll {roll:+.1f}°     Vertical {a.chassis.vertical_accel:+.2f} m/s²')
+        if self.paused and self.refine: return
         if self.view=='Rock detail':
             img = Image.fromarray(inspect_rock(a,self.index,self.angle,w,h))
             style,parts = a.rocks[self.index]
@@ -347,7 +519,11 @@ class Simulator:
         done = not self.manual and self.frame >= len(self.commands)
         self.pause_btn.config(text='Restart' if done else 'Resume' if self.paused else 'Pause')
         mode = 'Manual' if self.manual else self.name
-        state = 'Paused' if self.paused else 'Blocked' if self.blocked else 'Running'
+        state = 'Running'
+        if self.manual:
+            state = ' + '.join(sorted(self.keys & DRIVE_KEYS)).upper() or 'Brake'
+        if self.blocked: state = 'Contact with '+a.contact
+        if self.paused: state = 'Paused'
         now = time.monotonic()
         interval = now-self.last_render
         self.last_render = now
@@ -357,8 +533,17 @@ class Simulator:
 
     def tick(self):
         now = time.monotonic()
+        delta=min(.1,now-self.camera_time)
+        self.camera_time=now
+        if self.keys & MOTION_KEYS:
+            self.take_camera()
+            self.nav.move(self.a,self.keys,delta)
+            self.changed_camera()
+        if self.refine and now>=self.refine and self.drag is None:
+            self.refine=0.
+            self.dirty=True
         previous = self.a.R,self.a.base
-        steps = min(5,int((now-self.last)*20))
+        steps = min(2 if self.manual else 5,int((now-self.last)*20))
         if self.paused: self.last = now
         elif steps:
             self.last = max(self.last+steps/20,now-.05)
@@ -375,7 +560,7 @@ class Simulator:
         if self.dirty:
             self.render(previous)
             self.dirty = False
-        self.win.after(5 if not self.paused else 30,self.tick)
+        self.win.after(5 if not self.paused or self.refine else 20,self.tick)
 
 
 if __name__=='__main__':

@@ -277,6 +277,24 @@ struct Scene
         {
             return hit;
         }
+        // Free cameras can start outside the open arena. Enter the grid
+        // at its first x/y boundary before starting cell traversal.
+        if (o.x < 0 || o.x >= (w - 1) * cell)
+        {
+            if (!d.x || (o.x < 0) != (d.x > 0))
+            {
+                return hit;
+            }
+            t = LARGE(t, ((o.x < 0 ? 0 : (w - 1) * cell) - o.x) * inv.x + 1e-9);
+        }
+        if (o.y < 0 || o.y >= (h - 1) * cell)
+        {
+            if (!d.y || (o.y < 0) != (d.y > 0))
+            {
+                return hit;
+            }
+            t = LARGE(t, ((o.y < 0 ? 0 : (h - 1) * cell) - o.y) * inv.y + 1e-9);
+        }
         V a = o + d * t;
         int x = FLOOR_INT(a.x / cell), y = FLOOR_INT(a.y / cell);
         int sx = d.x > 0 ? 1 : -1, sy = d.y > 0 ? 1 : -1;

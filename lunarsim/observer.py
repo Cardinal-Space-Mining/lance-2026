@@ -72,7 +72,7 @@ def vehicle(scene):
     scene.planes = np.vstack([scene.planes,*planes])
 
 
-def observe(a, width, height, follow=False, span=3., preview=False):
+def preset(a, follow=False, span=3.):
     """North-up perspective or a stabilized rear three-quarter chase camera."""
     x,y,yaw = a.pose
     if follow:
@@ -94,8 +94,23 @@ def observe(a, width, height, follow=False, span=3., preview=False):
         eye = np.array([x,y,2.42])
         R = np.diag([1.,-1.,-1.])
         fov = np.degrees(2*np.arctan(span/(2*eye[2])))
+    return R,eye,fov
+
+
+def observe(a, width, height, follow=False, span=3., preview=False, view=None):
+    R,eye,fov = preset(a,follow,span) if view is None else view
     scene = Scene(a,robot=False)
+    if view is not None:
+        # Cut away the ceiling and the perimeter panels between the observer
+        # and the arena. Sensor cameras always retain the enclosed scene.
+        keep = np.ones(len(scene.objects),bool)
+        keep[:4] = [eye[0]>0,eye[0]<6.88,eye[1]>0,eye[1]<5]
+        keep[6] = False
+        scene.objects = scene.objects[keep]
     scene.preview=preview
     if not robot_cad.attach(scene):
         vehicle(scene)
-    return camera(scene,intrinsics(width,height,fov),width,height,None,clean=True,view=(R,eye))
+    frame = camera(scene,intrinsics(width,height,fov),width,height,None,clean=True,view=(R,eye))
+    if view is not None:
+        frame['rgb'][frame['depth']==0] = [20,30,41]
+    return frame

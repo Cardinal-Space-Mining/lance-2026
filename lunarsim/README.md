@@ -25,15 +25,37 @@ For a laptop without a compatible NVIDIA GPU, run `make -C lunarsim cpu`. On a h
 
 **make demo** opens the live crossing demo. Watch the robot descend into a wide trench, climb out and drive its left track along a narrower rut. **Dig** runs the excavate, reverse, turn and dump cycle. It requires a graphical desktop and Tk (Ubuntu package `python3-tk`). It does not write training files. It is safe to run repeatedly.
 
-* **1** selects a north-up overhead camera. **2** follows the robot from behind. **3** shows the height change. The right pane can show the front camera (**F**), LiDAR or individual rocks. Zoom changes the external field of view.
+* **1** selects a north-up overhead camera. **2** follows the robot from behind. **3** shows the height change. The right pane can show the front camera (**F**), LiDAR or individual rocks. The external view is independent of the robot sensors.
 * The two belt profiles run rear to front. A white dot carries load. A gray dot has lost contact or is lightly loaded. Height is measured at the body reference plane relative to the nominal arena floor. Positive nose and roll angles raise the front and left side respectively.
 * **W A S D** or arrow keys take over driving. Hold **E** to lower the cutter, or **Q** to empty the hopper. Try holding **W + E** together for several seconds and reverse with **S**.
 * **Space** pauses. **R** starts over. **Run plan** switches back to automatic driving. **New seed** changes soil and rock geometry.
 * **Change** shows displacement from the start in teal for excavation and amber for deposits. **Soil** shows shaded relief. Pause and switch to **Before** for comparison. Drag the white line to inspect a cross section. Both curves show absolute height at the same location. The heights use 32 pixels per 10 cm. **Outline** hides the chassis overlay. Zoom changes the width of the plot.
-* **Rocks** loads the close survey. Choose **Rock detail**, **Next rock** and **Orbit** to inspect the surface from different angles. The inspector is a separate camera with the robot hidden. The main camera and LiDAR views use the vehicle mounts.
+* **Rocks** loads the close survey. Choose **Rock detail**, **Next rock** and **Rotate rock** to inspect the surface from different angles. The inspector is a separate camera with the robot hidden. The main camera and LiDAR views use the vehicle mounts.
 * For a saved training run use `make record OUT=runs/new_run` and open `runs/new_run/replay.html`. Use a new output name each time. Replay files contain frozen images and do not change with simulator updates.
 
 On another Linux machine install a C++17 compiler with OpenMP, Make, Python 3.10+, Tk and the packages in `requirements.txt`. Run `make` after editing trace.cpp.
+
+### Looking around
+
+Use the left pane in Overhead or Chase, including while paused. The first drag switches to an orbit view. In the terrain plots, a drag still selects a cross section.
+
+| Control | Action |
+| --- | --- |
+| Left drag | Orbit around the robot or the current focus point. Drag down to tilt away from overhead. |
+| Right drag, middle drag or Shift + left drag | Pan along the ground and detach from the robot. |
+| Scroll wheel | Zoom. In free view the zoom follows the point under the pointer. |
+| Double-click | Center the orbit on a visible rock, trench or other surface using its rendered depth. |
+| Ctrl + left drag | Look around from the camera position. |
+| I / K, J / L, U / O | Move the camera forward/back, left/right, or up/down. Hold Shift to move faster. |
+| 4 or Home | Frame the whole arena. |
+| G | Return to following the robot at the current angle. |
+| Tab or F11 | Toggle the expanded view. Escape restores both panes. |
+
+In free view the ceiling and near perimeter panels are cut away when necessary. This has no effect on sensor captures. While dragging, the live view uses preview rendering. If paused it refines after the gesture ends.
+
+### Manual response
+
+Manual driving brakes the released axis on the next physics tick. A tap between ticks lasts one tick, and losing focus pauses manual driving and clears input. A drive key takes over from the plan. A fresh press also resumes manual driving after a pause. Automatic plans retain the acceleration and braking model. The status line shows active controls, braking or the obstacle in contact. The collision check uses three rectangular sections sized from the LANCE CAD. A combined command can still execute a clear pivot or translation when the other component is blocked.
 
 ### LANCE visuals
 
@@ -47,7 +69,7 @@ The window header displays CUDA or CPU. Both `make demo` and `python3 run.py` de
 
 The GPU handles track load and soil displacement, cutting, dumping, paired slope exchanges, LiDAR ray tracing, RGB and depth generation, material shading, shadow rays, and the live relief map. Python on the CPU handles motion integration, obstacles, chassis attitude, mesh generation and acceleration tree construction, LiDAR timing/noise and filtering, transfer to and from GPU memory, Tk controls and file output. Device memory for the mesh hierarchy is reused across frames. Soil transfers use a local window. The CPU and CUDA paths differ in avalanche update order and texture/noise details. They do not promise identical images or trajectories.
 
-The native CUDA driver and NVRTC runtime compiler are required. The local loader finds NVRTC in the workspace's .venv-rocks. On another machine install `nvidia-cuda-nvrtc` in the current Python environment or set `LUNARSIM_NVRTC` to the shared library. The current CUDA target is compute capability 8.9 or newer. The first launch includes compilation. `make gpu-test` compares a clean frame to CPU geometry, times a dig cycle and runs eleven checks with CUDA enabled. `make test` runs the CPU checks. A standalone relaxation unit test uses the CPU helper in either mode. The dig-cycle test exercises the GPU slope solver.
+The native CUDA driver and NVRTC runtime compiler are required. The local loader finds NVRTC in the workspace's .venv-rocks. On another machine install `nvidia-cuda-nvrtc` in the current Python environment or set `LUNARSIM_NVRTC` to the shared library. The current CUDA target is compute capability 8.9 or newer. The first launch includes compilation. `make gpu-test` compares a clean frame to CPU geometry, times a dig cycle and runs seventeen checks with CUDA enabled. `make test` runs the CPU checks. A standalone relaxation unit test uses the CPU helper in either mode. The dig-cycle test exercises the GPU slope solver.
 
 On the RTX 2000 Ada laptop, the 22 s benchmark gave median step times of 2.6 ms for soil, 4.4 ms for LiDAR and 30.5 ms for 640 × 360 camera capture. These are individual timings. A short hidden-window test with the CAD overhead view and front camera active reported about 16 FPS. The more expensive rock inspector and machine power settings can change frame rates.
 

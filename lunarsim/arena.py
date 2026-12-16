@@ -214,15 +214,29 @@ class Arena:
         dx,dy=self.grade
         self.R=rotation(self.pose[2],-np.arctan(dx),np.arctan(dy/np.hypot(1,dx)))
 
-    def blocked(self,pose):
+    def collision(self,pose):
+        """Three plan-view sections from the LANCE CAD, with a small clearance."""
         x,y,a=pose
-        corners=box((.09,0,0),(1.58,.86,1))[:,:2]@rotation(a)[:2,:2].T+[x,y]
-        if np.any(corners<.01) or np.any(corners>[W-.01,H-.01]): return True
+        # Narrower rear overhang and cutter leave room to turn around rock edges.
+        sections=((-0.65,-.50,.31),(-.50,.47,.365),(.47,.60,.235))
+        corners=np.array([(u,v) for lo,hi,b in sections for u in (lo,hi) for v in (-b,b)])
+        corners=corners@rotation(a)[:2,:2].T+[x,y]
+        if np.any(corners<.01) or np.any(corners>[W-.01,H-.01]): return 'wall'
         j,i=np.round(corners[:,::-1]/CELL).astype(int).T
         s=np.s_[j.min():j.max()+1,i.min():i.max()+1]
-        if not self.fixed[s].any(): return False
-        u,v=local(X[s]-x,Y[s]-y,a)
-        return np.any(self.fixed[s]&(abs(u-.09)<.79)&(abs(v)<.43))
+        mask=self.fixed[s]
+        if not mask.any(): return ''
+        xx,yy=X[s][mask],Y[s][mask]
+        u,v=local(xx-x,yy-y,a)
+        for lo,hi,b in sections:
+            inside=(u>=lo)&(u<=hi)&(abs(v)<=b)
+            if inside.any():
+                divider=(xx>=3.18)&(xx<=3.70)&(yy<=2.66)
+                return 'divider' if (inside&divider).any() else 'rock'
+        return ''
+
+    def blocked(self,pose):
+        return bool(self.collision(pose))
 
     def step(self,left,right,cut=0,dump=False,dt=.05):
         # Belt speeds m/s. Midpoint integration, empirical KSC straight/turn efficiency.
@@ -230,10 +244,23 @@ class Arena:
         self.cut_depth=cut
         v,omega=self.chassis.drive(self,left,right,dt)
         new=self.pose+dt*np.array([v*np.cos(a+omega*dt/2),v*np.sin(a+omega*dt/2),omega])
-        blocked=self.blocked(new)
+        self.contact=self.collision(new)
+        blocked=bool(self.contact)
         if blocked:
-            self.chassis.accel-=v/dt
-            self.chassis.speed=self.chassis.turn=v=omega=0.
+            # A corner catching during a combined turn must not freeze a safe
+            # pivot or a safe retreat. Never accept an overlapping pose.
+            pivot=self.pose+np.array([0.,0.,omega*dt])
+            straight=self.pose+np.array([v*dt*np.cos(a),v*dt*np.sin(a),0.])
+            if omega and not self.blocked(pivot):
+                self.pose=pivot
+                self.chassis.accel-=v/dt
+                self.chassis.speed=v=0.
+            elif v and not self.blocked(straight):
+                self.pose=straight
+                self.chassis.turn=omega=0.
+            else:
+                self.chassis.accel-=v/dt
+                self.chassis.speed=self.chassis.turn=v=omega=0.
         else:
             self.pose=new
         self.attitude(dt)

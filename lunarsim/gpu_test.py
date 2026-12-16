@@ -6,6 +6,7 @@ from live import load_scene
 from sensors import Scene, camera, scan, intrinsics
 from cuda_backend import enable
 import test_sim
+import test_navigation
 
 
 def exposure(a):
@@ -40,4 +41,7 @@ if __name__=='__main__':
     print('Median milliseconds for soil, lidar and camera',np.median(times,axis=0)*1000)
     print('Max mass error kg',max(errors),'peak hopper kg',max(held),'final hopper kg',a.hopper)
     assert max(errors)<1e-7 and 20<max(held)<38 and a.hopper==0
-    unittest.main(module=test_sim,verbosity=2)
+    tests=unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(m)
+                             for m in (test_sim,test_navigation))
+    results=unittest.TextTestRunner(verbosity=2).run(tests)
+    raise SystemExit(not results.wasSuccessful())
