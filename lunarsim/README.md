@@ -14,7 +14,7 @@ python3 -m pip install -r lunarsim/requirements.txt
 make -C lunarsim test
 ```
 
-For NVIDIA systems with a CUDA 13 compatible driver and compute capability 8.9 or newer, use the following commands in that environment.
+For NVIDIA systems with a CUDA 13 compatible driver, use the following commands in that environment.
 
 ```sh
 python3 -m pip install nvidia-cuda-nvrtc==13.2.86
@@ -70,7 +70,7 @@ The window header displays CUDA or CPU. Both `make demo` and `python3 run.py` de
 
 The GPU handles track load and soil displacement, cutting, dumping, paired slope exchanges, LiDAR ray tracing, RGB and depth generation, material shading, shadow rays, and the live relief map. Python on the CPU handles motion integration, obstacles, chassis attitude, mesh generation and acceleration tree construction, LiDAR timing/noise and filtering, transfer to and from GPU memory, Tk controls and file output. Device memory for the mesh hierarchy is reused across frames. Soil transfers use a local window. The CPU and CUDA paths differ in avalanche update order and texture/noise details. They do not promise identical images or trajectories.
 
-The native CUDA driver and NVRTC runtime compiler are required. The local loader finds NVRTC in the workspace's .venv-rocks. On another machine install `nvidia-cuda-nvrtc` in the current Python environment or set `LUNARSIM_NVRTC` to the shared library. The current CUDA target is compute capability 8.9 or newer. The first launch includes compilation. `make gpu-test` compares a clean frame to CPU geometry, times a dig cycle and runs seventeen checks with CUDA enabled. `make test` runs the CPU checks. A standalone relaxation unit test uses the CPU helper in either mode. The dig-cycle test exercises the GPU slope solver.
+The native CUDA driver and NVRTC runtime compiler are required. The local loader finds NVRTC in the workspace's .venv-rocks. On another machine install `nvidia-cuda-nvrtc` in the current Python environment or set `LUNARSIM_NVRTC` to the shared library. NVRTC compiles for the compute capability of the installed GPU (tested on 8.6 and 8.9). The first launch includes compilation. `make gpu-test` compares a clean frame to CPU geometry, times a dig cycle and runs eight checks with CUDA enabled. `make test` runs the CPU checks. A standalone relaxation unit test uses the CPU helper in either mode. The dig-cycle test exercises the GPU slope solver.
 
 On the RTX 2000 Ada laptop, the 22 s benchmark gave median step times of 2.6 ms for soil, 4.4 ms for LiDAR and 30.5 ms for 640 × 360 camera capture. These are individual timings. A short hidden-window test with the CAD overhead view and front camera active reported about 16 FPS. The more expensive rock inspector and machine power settings can change frame rates.
 

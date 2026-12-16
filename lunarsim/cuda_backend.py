@@ -71,7 +71,7 @@ class CUDA:
         self.call('cuDeviceGetName',name,128,0)
         self.name = name.value.decode()
         self.module = P()
-        self.call('cuModuleLoadData',ct.byref(self.module),compile_ptx(89))
+        self.call('cuModuleLoadData',ct.byref(self.module),compile_ptx(self.compute_capability()))
         self.functions = {}
         self.buffers = {}
         self.static = {}
@@ -79,6 +79,13 @@ class CUDA:
 
     def call(self,name,*args):
         checked(getattr(self.driver,name)(*args),name)
+
+    def compute_capability(self):
+        # CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR / _MINOR
+        major, minor = I(), I()
+        self.call('cuDeviceGetAttribute',ct.byref(major),75,0)
+        self.call('cuDeviceGetAttribute',ct.byref(minor),76,0)
+        return major.value*10 + minor.value
 
     def buffer(self,key,n):
         ptr,capacity = self.buffers.get(key,(P(),0))
