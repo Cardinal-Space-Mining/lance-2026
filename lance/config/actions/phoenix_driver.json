@@ -123,6 +123,16 @@
                     "voltage_limit": 16.0
                 }
             ]
+        },
+        "canable_a_test":
+        {
+            "pragma:derived": "enabled",
+            "canbus": "canable_A"
+        },
+        "canable_b_test":
+        {
+            "pragma:derived": "enabled",
+            "canbus": "canable_B"
         }
     }
 }
