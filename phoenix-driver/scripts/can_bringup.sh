@@ -35,10 +35,19 @@ slcandPath() {
     command -v slcand || echo /usr/bin/slcand
 }
 
+# Whether sudo runs slcand and ip link without asking for a password. Tried
+# for real (`sudo -n -l` only says whether they may run at all, password or
+# not): ip link with something harmless, slcand with its usage text (it exits
+# 1 then, so only sudo's own complaint counts as a no).
+sudoNeedsNoPassword() {
+    sudo -n ip link show lo >/dev/null 2>&1 || return 1
+    ! sudo -n "$(slcandPath)" -h 2>&1 | grep -q '^sudo:'
+}
+
 # Without a terminal, sudo must allow these commands without a password.
 # Checked up front, so the failure says what to do.
 checkSudo() {
-    if [[ "$(id -u)" -eq 0 ]] || sudo -n -l "$(slcandPath)" >/dev/null 2>&1; then
+    if [[ "$(id -u)" -eq 0 ]] || sudoNeedsNoPassword; then
         return
     fi
     if [[ "$WATCH" == true ]]; then
