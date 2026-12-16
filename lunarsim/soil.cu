@@ -1,0 +1,327 @@
+/*******************************************************************************
+*   Copyright (C) 2025-2026 Cardinal Space Mining Club                         *
+*                                                                              *
+*                                 ;xxxxxxx:                                    *
+*                                ;$$$$$$$$$       ...::..                      *
+*                                $$$$$$$$$$x   .:::::::::::..                  *
+*                             x$$$$$$$$$$$$$$::::::::::::::::.                 *
+*                         :$$$$$&X;      .xX:::::::::::::.::...                *
+*                 .$$Xx++$$$$+  :::.     :;:   .::::::.  ....  :               *
+*                :$$$$$$$$$  ;:      ;xXXXXXXXx  .::.  .::::. .:.              *
+*               :$$$$$$$$: ;      ;xXXXXXXXXXXXXx: ..::::::  .::.              *
+*              ;$$$$$$$$ ::   :;XXXXXXXXXXXXXXXXXX+ .::::.  .:::               *
+*               X$$$$$X : +XXXXXXXXXXXXXXXXXXXXXXXX; .::  .::::.               *
+*                .$$$$ :xXXXXXXXXXXXXXXXXXXXXXXXXXXX.   .:::::.                *
+*                 X$$X XXXXXXXXXXXXXXXXXXXXXXXXXXXXx:  .::::.                  *
+*                 $$$:.XXXXXXXXXXXXXXXXXXXXXXXXXXX  ;; ..:.                    *
+*                 $$& :XXXXXXXXXXXXXXXXXXXXXXXX;  +XX; X$$;                    *
+*                 $$$: XXXXXXXXXXXXXXXXXXXXXX; :XXXXX; X$$;                    *
+*                 X$$X XXXXXXXXXXXXXXXXXXX; .+XXXXXXX; $$$                     *
+*                 $$$$ ;XXXXXXXXXXXXXXX+  +XXXXXXXXx+ X$$$+                    *
+*               x$$$$$X ;XXXXXXXXXXX+ :xXXXXXXXX+   .;$$$$$$                   *
+*              +$$$$$$$$ ;XXXXXXx;;+XXXXXXXXX+    : +$$$$$$$$                  *
+*               +$$$$$$$$: xXXXXXXXXXXXXXX+      ; X$$$$$$$$                   *
+*                :$$$$$$$$$. +XXXXXXXXX;      ;: x$$$$$$$$$                    *
+*                ;x$$$$XX$$$$+ .;+X+      :;: :$$$$$xX$$$X                     *
+*               ;;;;;;;;;;X$$$$$$$+      :X$$$$$$&.                            *
+*               ;;;;;;;:;;;;;x$$$$$$$$$$$$$$$$x.                               *
+*               :;;;;;;;;;;;;.  :$$$$$$$$$$X                                   *
+*                .;;;;;;;;:;;    +$$$$$$$$$                                    *
+*                  .;;;;;;.       X$$$$$$$:                                    *
+*                                                                              *
+*   Unless required by applicable law or agreed to in writing, software        *
+*   distributed under the License is distributed on an "AS IS" BASIS,          *
+*   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.   *
+*   See the License for the specific language governing permissions and        *
+*   limitations under the License.                                             *
+*                                                                              *
+*******************************************************************************/
+
+/* CUDA ground deformation and material exchange for LANCE. */
+// Local soil window in metres. Double precision keeps the material budget
+// stable over repeated excavations. One block owns each track footprint.
+struct Column
+{
+    double z, loose, peak, track;
+    __device__ double take(double depth)
+    {
+        double d = fmin(fmax(0., depth), z + .45);
+        double l = fmin(loose, d);
+        loose -= l;
+        z -= d;
+        if (d > .001)
+        {
+            peak = 0;
+        }
+        return .18 * d - .035 * l;
+    }
+    __device__ void add(double dh)
+    {
+        z += dh;
+        loose += dh;
+        if (dh > .0005)
+        {
+            peak = 0;
+        }
+    }
+};
+struct Step
+{
+    double x, y, c, s, base, dx, dy, velocity, omega, left, right, travelL,
+        travelR, dt, cut, dump;
+    __device__ double u(int i, int w) const
+    {
+        return c * (.01 * (i % w) - x) + s * (.01 * (i / w) - y);
+    }
+    __device__ double v(int i, int w) const
+    {
+        return c * (.01 * (i / w) - y) - s * (.01 * (i % w) - x);
+    }
+};
+__device__ double reduce256(double x)
+{
+    __shared__ double work[256];
+    int t = threadIdx.x;
+    work[t] = x;
+    __syncthreads();
+    for (int k = 128; k; k >>= 1)
+    {
+        if (t < k)
+        {
+            work[t] += work[t + k];
+        }
+        __syncthreads();
+    }
+    double total = work[0];
+    __syncthreads();
+    return total;
+}
+#define SOIL_ARGS                                                          \
+    Column *a, const unsigned char *fixed, int w, int h, const Step *plan, \
+        double *hopper, double *heaps
+extern "C" __global__ void press(SOIL_ARGS)
+{
+    int t = threadIdx.x;
+    Step p = *plan;
+    double side = blockIdx.x ? -1. : 1.;
+    double travel = blockIdx.x ? p.travelR : p.travelL;
+    double slip =
+        (blockIdx.x ? p.right : p.left) - (p.velocity - p.omega * side * .316);
+    __shared__ int num, cells[1024];
+    __shared__ double height[1024], k[1024];
+    if (!t)
+    {
+        num = 0;
+    }
+    __syncthreads();
+    for (int i = t; i < w * h; i += 256)
+    {
+        double u = p.u(i, w), v = p.v(i, w);
+        if (fabs(u) >= .35 || fabs(v - side * .316) >= .048 || fixed[i])
+        {
+            continue;
+        }
+        int j = atomicAdd(&num, 1);
+        cells[j] = i;
+        double phase = u + travel;
+        bool cleat = phase - .061 * floor(phase / .061) < .016;
+        height[j] = a[i].z - (p.base + p.dx * u + p.dy * v) + .006 * cleat;
+        k[j] = 5200 / pow(.003 + .020 * fmin(a[i].loose / .11, 1.), 1.15);
+    }
+    __syncthreads();
+    if (!num)
+    {
+        return;
+    }
+    __shared__ double bounds[2];
+    if (!t)
+    {
+        double lo = 1., hi = -1.;
+        for (int j = 0; j < num; j++)
+        {
+            lo = fmin(lo, -height[j]);
+            hi = fmax(hi, .08 - height[j]);
+        }
+        bounds[0] = lo;
+        bounds[1] = hi;
+    }
+    __syncthreads();
+    double lo = bounds[0], hi = bounds[1], mid = 0;
+    for (int it = 0; it < 15; it++)
+    {
+        mid = (lo + hi) / 2;
+        double total = 0;
+        for (int j = t; j < num; j += 256)
+        {
+            total += k[j] * pow(fmax(0., mid + height[j]), 1.15);
+        }
+        if (reduce256(total) * .0001 > (61 + *hopper) * 9.81 / 2)
+        {
+            hi = mid;
+        }
+        else
+        {
+            lo = mid;
+        }
+    }
+    for (int j = t; j < num; j += 256)
+    {
+        int i = cells[j];
+        double u = p.u(i, w), offset = p.v(i, w) - side * .316;
+        double depth = fmax(0., mid + height[j]);
+        double pressure = k[j] * pow(depth, 1.15);
+        double fresh = fmax(0., pressure - a[i].peak) / fmax(pressure, 1.);
+        a[i].peak = fmax(a[i].peak, pressure);
+        if (pressure > 50)
+        {
+            a[i].track = 1;
+        }
+        double compact = fmin(a[i].loose, depth * fresh * 2.4);
+        a[i].loose -= compact;
+        a[i].z -= compact * (.035 / .18);
+        double shove = fmin(
+            a[i].loose,
+            depth * p.dt * (2 * fresh + 45 * fabs(p.omega * u)));
+        double kg = a[i].take(
+            shove + (pressure > 50 ? fmin(fabs(slip) * p.dt * .018, .002) : 0));
+        for (int sign = -1; sign <= 1; sign += 2)
+        {
+            double share = .5 + sign * .46 * tanh(p.omega * u * 14);
+            double x = u - slip * p.dt,
+                   y = side * .316 + sign * (.055 + fabs(offset) * .45);
+            int ix = __double2int_rn(100 * (p.x + x * p.c - y * p.s));
+            int iy = __double2int_rn(100 * (p.y + x * p.s + y * p.c));
+            int dest = iy * w + ix;
+            if (ix < 0 || iy < 0 || ix >= w || iy >= h || fixed[dest])
+            {
+                dest = i;
+            }
+            atomicAdd(heaps + dest, kg * share / .145);
+        }
+    }
+}
+extern "C" __global__ void scatter_soil(SOIL_ARGS)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < w * h && heaps[i] > 0)
+    {
+        a[i].add(heaps[i]);
+    }
+}
+extern "C" __global__ void excavate(SOIL_ARGS)
+{
+    Step p = *plan;
+    int t = threadIdx.x;
+    double sum = 0;
+    for (int i = t; i < w * h; i += 256)
+    {
+        double u = p.u(i, w), v = p.v(i, w), d = 0;
+        if (!fixed[i] && p.cut > 0 && fabs(u - .55) < .13 && fabs(v) < .13)
+        {
+            double tool = p.base + p.dx * u + p.dy * v - p.cut + .13 -
+                          sqrt(fmax(0., .0169 - (u - .55) * (u - .55)));
+            d = fmax(0., a[i].z - tool);
+        }
+        heaps[i] = d;
+        sum += d;
+    }
+    double ratio = fmin(1., .004 * p.dt / (reduce256(sum) * .0001 + 1e-15));
+    double dug = 0;
+    for (int i = t; i < w * h; i += 256)
+    {
+        if (heaps[i] > 0)
+        {
+            dug += a[i].take(heaps[i] * ratio);
+        }
+    }
+    dug = reduce256(dug);
+    double held = *hopper;
+    __syncthreads();
+    double caught = fmin(.90 * dug, fmax(0., 37.7 - held));
+    held += caught;
+    for (int pass = 0; pass < 2; pass++)
+    {
+        double kg = pass ? (p.dump ? fmin(held, 7 * p.dt) : 0) : dug - caught;
+        if (kg <= 0)
+        {
+            continue;
+        }
+        double weight = 0;
+        for (int i = t; i < w * h; i += 256)
+        {
+            double u = p.u(i, w), v = p.v(i, w);
+            double x = pass ? (u + .61) / .066 : (u - .45) / .045;
+            double y = pass ? v / .19 : v / .095;
+            double edge = (fabs(v) - .154) / .026;
+            double q = 0;
+            if (!fixed[i] && fabs(x) < 9 && fabs(v) < .5)
+            {
+                q = pass ? exp(-x * x - y * y * y * y * y * y)
+                         : exp(-x * x) *
+                               (.7 * exp(-y * y) + .5 * exp(-edge * edge));
+            }
+            heaps[i] = q;
+            weight += q;
+        }
+        double total = reduce256(weight);
+        if (total > 0)
+        {
+            for (int i = t; i < w * h; i += 256)
+            {
+                if (heaps[i] > 0)
+                {
+                    a[i].add(kg * heaps[i] / (.145 * total));
+                }
+            }
+            if (pass)
+            {
+                held -= kg;
+            }
+        }
+        else if (!pass)
+        {
+            held += kg;
+        }
+        __syncthreads();
+    }
+    if (!t)
+    {
+        *hopper = held;
+    }
+}
+// Each subpass selects disjoint pairs. Reversing the order on alternate
+// sweeps avoids a preferred downhill direction and makes exchanges race free.
+extern "C" __global__ void
+    avalanche(Column* a, const unsigned char* fixed, int w, int h, int phase)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= w * h || fixed[i])
+    {
+        return;
+    }
+    int axis = phase / 2, dx = axis == 1 ? 0 : (axis == 3 ? -1 : 1),
+        dy = axis ? 1 : 0;
+    int x = i % w, y = i / w;
+    if (((dx ? x : y) & 1) != (phase & 1) || x + dx < 0 || x + dx >= w ||
+        y + dy >= h)
+    {
+        return;
+    }
+    int j = i + dx + dy * w;
+    if (fixed[j])
+    {
+        return;
+    }
+    if (a[i].z < a[j].z)
+    {
+        int k = j;
+        j = i;
+        i = k;
+    }
+    double dist = axis >= 2 ? .0141421356 : .01;
+    double extra = a[i].z - a[j].z - dist * (a[i].loose > .0001 ? .7813 : 1.45);
+    if (extra > .00015)
+    {
+        a[j].add(a[i].take(.36 * extra) / .145);
+    }
+}

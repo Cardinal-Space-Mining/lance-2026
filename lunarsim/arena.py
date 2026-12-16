@@ -1,0 +1,333 @@
+"""KSC soil columns, rigid obstacles and tracked vehicle."""
+import ctypes as ct
+import cuda_backend
+from geology import weather, tree
+from pathlib import Path
+import numpy as np
+from scipy.ndimage import zoom, map_coordinates
+from scipy.spatial import ConvexHull
+from scipy.spatial.distance import pdist
+from scipy.spatial.transform import Rotation
+
+LIB = ct.CDLL(str(Path(__file__).with_name("trace.so")))
+I,D,P = ct.c_int,ct.c_double,ct.c_void_p
+LIB.slump.argtypes = [I,I,D,P,P,P,I,D]
+LIB.slump.restype = None
+CELL = .01
+W,H = 6.88,5.
+RATIO = 1450/1800
+AREA = CELL**2
+FLOOR = -.45
+CLASSES = ['miss','soil','rock','crater','trench','pile','track','structure','robot']
+Y,X = np.mgrid[:501,:689]*CELL
+
+
+def field(rng, scale):
+    a = rng.normal(size=(round(H/scale)+1,round(W/scale)+1))
+    return zoom(a, np.divide(X.shape,a.shape), order=3)
+
+
+def rotation(yaw, pitch=0, roll=0):
+    return Rotation.from_euler('ZYX',[yaw,pitch,roll]).as_matrix()
+
+
+def box(center,size):
+    return np.indices((2,2,2)).reshape(3,-1).T*size + np.array(center)-np.array(size)/2
+
+
+class Geometry:
+    def __init__(self):
+        self.solids, self.planes = [], []
+
+    def add(self,v,ident):
+        hull=ConvexHull(v)
+        planes=np.unique(hull.equations,axis=0)
+        k=len(self.planes)
+        self.planes.extend(planes)
+        self.solids.append([*v.min(0),*v.max(0),k,k+len(planes),ident])
+        return hull
+
+
+class Arena:
+    def __init__(self,seed=7,roughness=1,features=None):
+        rng=np.random.default_rng(seed)
+        self.seed=seed
+        self.geom=Geometry()
+        self.start=np.array([1.,3.65,0.])
+        self.z=roughness*sum(field(rng,s)*a for s,a in
+                             [(1.,.021),(.29,.009),(.072,.004),(.022,.0018),(.01,.0009)])
+        self.loose=np.clip(.024+.021*field(rng,.45),.003,.095)
+        self.loose+=.07*np.exp(-((X-1.85)**2+(Y-3.5)**2)/.17)
+        self.color=np.clip(1+.045*field(rng,.065)+.04*field(rng,.35)+.06*field(rng,.01),.72,1.3)
+        self.craters=np.zeros_like(X,bool)
+        self.tracks=np.zeros_like(X,bool)
+        self.fixed=np.zeros_like(X,bool)
+        self.rocks=[]
+        self.pits=[]
+        self.outlines=[]
+        self.barriers=[]
+        for center,size in [((-.05,2.5,1.2),(.1,H,3)),((W+.05,2.5,1.2),(.1,H,3)),
+                            ((W/2,-.05,1.2),(W,.1,3)),((W/2,H+.05,1.2),(W,.1,3)),
+                            ((3.42,2.48,1.25),(.36,.36,3)),((3.44,1.15,.13),(.52,2.3,.42)),
+                            ((3.44,2.5,2.72),(7,5.2,.04))]:
+            self.geom.add(box(center,size),7)
+        self.fixed[(X>=3.18)&(X<=3.70)&(Y<=2.66)]=True
+        # Remnant ridges from earlier passes and raking.
+        for _ in range(7):
+            x,y,a=rng.uniform([0,0,0],[W,H,np.pi])
+            u,v=local(X-x,Y-y,a)
+            r=np.abs(np.abs(v)-.316)
+            self.z+=roughness*np.exp(-(u/1.1)**4)*(
+                .004*np.exp(-((r-.065)/.022)**2)-
+                (.005+.003*np.cos(105*u))*np.exp(-(r/.05)**4))
+        if features is None:
+            features=[]
+            for kind in ['rock','pit','rock','pit','rock','pit','rock','rock']:
+                for _ in range(500):
+                    x,y=rng.uniform([2.92,.5],[6.38,4.5])
+                    if x<4.12 and y<3.14 or x>4 and y<1.9: continue
+                    if any(np.hypot(x-f[1],y-f[2])<.86 for f in features): continue
+                    features.append([kind,x,y])
+                    break
+                else: raise RuntimeError("layout placement failed")
+        for f in features:
+            kind,x,y,*args=f
+            if kind=='pit':
+                radius,depth=args or [rng.uniform(.23,.39),rng.uniform(.08,.19)]
+                u,v=local(X-x,Y-y,rng.uniform(0,6.28))
+                a=np.arctan2(v,u)
+                edge=radius*(1+.08*np.sin(3*a)+.05*np.cos(5*a))
+                aspect=rng.uniform(.74,1.08)
+                r=np.hypot(u,v/aspect)/edge
+                self.z-=depth*np.maximum(0,1-r**2)**1.45*(1+.35*u/radius)
+                self.craters|=r<1
+                self.pits.append(dict(x=x,y=y,diameter=radius*2,depth=depth))
+                ring=(r<1)&(r>.92)
+                pts=np.c_[X[ring],Y[ring]]
+                self.outlines.append(dict(x=x,y=y,vertices=pts[ConvexHull(pts).vertices].tolist()))
+            elif kind=='rock':
+                self.rock(rng,x,y,*args)
+            else: raise ValueError(kind)
+        # Break up the grid with clods, partly embedded gravel and worn boot marks.
+        detail=np.random.default_rng([seed,402])
+        for _ in range(1250):
+            j,i=detail.integers([6,6],[495,683])
+            patch=np.s_[j-5:j+6,i-5:i+6]
+            r=detail.uniform(.009,.034)
+            d2=((X[patch]-i*CELL)**2+1.4*(Y[patch]-j*CELL)**2)/r**2
+            self.z[patch]+=roughness*detail.uniform(.003,.016)*np.maximum(0,1-d2)**.65
+        for _ in range(24):
+            i,j=detail.integers([20,20],[669,481])
+            patch=np.s_[j-19:j+20,i-19:i+20]
+            u,v=local(X[patch]-i*CELL,Y[patch]-j*CELL,detail.uniform(0,6.28))
+            t=(u/.14)**4+(v/.052)**4
+            self.z[patch]+=roughness*(.002*np.exp(-((t-1)/.5)**2)-
+                .008*(t<1)*(.65+.35*np.cos(208*u+105*abs(v))))
+        self.nodes,self.tris=tree(self.rocks)
+        self.initial=self.z.copy()
+        self.hopper=0. # kg
+        self.pose=self.start.copy()
+        self.travel=np.zeros(2)
+        self.attitude()
+        self.original_mass=self.mass()
+        # Maximum loading experienced by each patch since its last disturbance.
+        self.peak=np.zeros_like(self.z)
+
+    def rock(self,rng,x,y,length=None,width=None,height=None,style=None):
+        style=style or rng.choice(['slab','block','split','rounded'])
+        automatic = length is None and width is None and height is None
+        length=length or rng.uniform(.29,.435)
+        width=width or length*rng.uniform(.57,1.)
+        height=height or length*rng.uniform(*((.22,.42) if style=='slab' else (.46,.78)))
+        yaw=rng.uniform(-np.pi,np.pi)
+        z=self.z[round(y/CELL),round(x/CELL)]-height*rng.uniform(.06,.32)
+        parts=[]
+        for side in ([-1,1] if style=='split' else [0]):
+            n={'rounded':52,'split':14,'block':17,'slab':22}[style]
+            p=rng.normal(size=(n,3))
+            p/=np.linalg.norm(p,ord=2 if style=='rounded' else 5,axis=1)[:,None]
+            p*=rng.uniform(.79,1.12,(n,1))
+            p=(p-p.min(0))/np.ptp(p,axis=0)
+            p[:,:2]-=.5
+            if side:
+                p[:,0]=.61*p[:,0]+side*.20
+                p[:,1]+=side*.09
+                p[:,2]*=rng.uniform(.7,1.1)
+            p[:,2]+=.22*p[:,0]-.12*p[:,1]
+            detail_rng=np.random.default_rng([self.seed,len(self.rocks),side+1,392])
+            p,faces=weather(p,detail_rng,style)
+            v=p*[length,width,height]@rotation(yaw).T+[x,y,z]
+            parts.append((v,faces))
+        # A tilted or split stone can extend past its nominal dimensions.
+        # Bound the complete mesh before building collision and sensor data.
+        if automatic:
+            vertices = np.vstack([v for v,_ in parts])
+            footprint = vertices[ConvexHull(vertices[:,:2]).vertices,:2]
+            span = pdist(footprint).max()
+            floor = self.z[round(y/CELL),round(x/CELL)]
+            exposed = vertices[:,2].max()-floor
+            plan_scale = min(1.,.445/span)
+            vertical_scale = min(1.,.225/max(.001,exposed))
+            for v,_ in parts:
+                v[:,:2] = [x,y]+(v[:,:2]-[x,y])*plan_scale
+                v[:,2] = floor+(v[:,2]-floor)*vertical_scale
+        for v,_ in parts:
+            poly=v[ConvexHull(v[:,:2]).vertices,:2]
+            self.barriers.append(poly)
+            x0,y0=np.floor(poly.min(0)/CELL).astype(int).clip(0)
+            x1,y1=np.ceil(poly.max(0)/CELL).astype(int)
+            patch=np.s_[y0:y1+1,x0:x1+1]
+            self.fixed[patch]|=inside(poly,X[patch],Y[patch])
+        self.rocks.append((style,parts))
+
+    def mass(self):
+        return ((self.z-FLOOR)-(1-RATIO)*self.loose).sum()*1800*AREA+self.hopper
+
+    def labels(self):
+        a=np.ones_like(self.z,np.uint8)
+        a[self.craters]=3
+        a[self.tracks]=6
+        a[self.z-self.initial<-.03]=4
+        a[self.z-self.initial>.03]=5
+        return a
+
+    def attitude(self):
+        x,y,a=self.pose
+        u,v=np.meshgrid(np.linspace(-.34,.34,21),[-.36,-.316,-.27,.27,.316,.36])
+        xy=np.c_[u.ravel(),v.ravel()]@rotation(a)[:2,:2].T+[x,y]
+        h=map_coordinates(self.z,xy[:,::-1].T/CELL,order=1,mode='nearest')
+        self.soft=np.clip(map_coordinates(self.loose,xy[:,::-1].T/CELL,order=1).mean()/.15,0,1)
+        A=np.c_[np.ones(len(h)),u.ravel(),v.ravel()]
+        c,dx,dy=np.linalg.lstsq(A,h,rcond=None)[0]
+        self.base=np.array([x,y,c+np.quantile(h-A@[c,dx,dy],.78)])
+        self.R=rotation(a,-np.arctan(dx),np.arctan(dy))
+        self.grade=dx,dy
+
+    def blocked(self,pose):
+        x,y,a=pose
+        corners=box((.09,0,0),(1.58,.86,1))[:,:2]@rotation(a)[:2,:2].T+[x,y]
+        if np.any(corners<.01) or np.any(corners>[W-.01,H-.01]): return True
+        j,i=np.round(corners[:,::-1]/CELL).astype(int).T
+        s=np.s_[j.min():j.max()+1,i.min():i.max()+1]
+        if not self.fixed[s].any(): return False
+        u,v=local(X[s]-x,Y[s]-y,a)
+        return np.any(self.fixed[s]&(abs(u-.09)<.79)&(abs(v)<.43))
+
+    def step(self,left,right,cut=0,dump=False,dt=.05):
+        # Belt speeds m/s. Midpoint integration, empirical KSC straight/turn efficiency.
+        x,y,a=self.pose
+        v=.5*(left+right)*(.987-.05*self.soft)
+        omega=(right-left)/.632*(.72-.62*self.soft)
+        new=self.pose+dt*np.array([v*np.cos(a+omega*dt/2),v*np.sin(a+omega*dt/2),omega])
+        blocked=self.blocked(new)
+        if blocked: v=omega=0
+        else: self.pose=new
+        self.attitude()
+        x,y,a=self.pose
+        i,j=round(x/CELL),round(y/CELL)
+        s=np.s_[max(0,j-108):j+109,max(0,i-108):i+109]
+        if cuda_backend.current():
+            cuda_backend.current().soil(self,s,left,right,v,omega,cut,dump,dt)
+            self.attitude()
+            return bool(blocked)
+        u,w=local(X[s]-x,Y[s]-y,a)
+        z,L,lock=self.z[s],self.loose[s],self.fixed[s]
+        dx,dy=self.grade
+        plane=self.base[2]+dx*u+dy*w
+        def remove(mask,amount):
+            d=np.clip(amount,0,z[mask]-FLOOR)
+            l=np.minimum(L[mask],d)
+            z[mask]-=d
+            L[mask]-=l
+            self.peak[s][mask]=np.where(d>.001,0,self.peak[s][mask])
+            return (d-(1-RATIO)*l)*1800*AREA
+
+        def deposit(weight,kg):
+            weight=weight*(~lock)
+            if weight.sum()==0: raise ValueError('deposit outside free soil')
+            dh=weight*(kg/(1450*AREA*weight.sum()))
+            self.peak[s][dh>.0005]=0
+            z[:]+=dh
+            L[:]+=dh
+
+        for k,(side,belt) in enumerate(((1,left),(-1,right))):
+            self.travel[k]+=belt*dt
+            offset=w-side*.316
+            m=(abs(u)<.35)&(abs(offset)<.048)&~lock
+            if not m.any(): continue
+            # Track shoes: periodic raised cleats moving with the belt.
+            cleat=((u[m]+self.travel[k])%.061<.016)
+            relief=z[m]-plane[m]+.006*cleat
+            # Integrate nonlinear pressure over contacting shoes to support half the weight.
+            ksoil=5200/(.003+.020*np.minimum(L[m]/.11,1))**1.15
+            load=(61+self.hopper)*9.81/2
+            lo,hi=-relief.max(),.08-relief.min()
+            for _ in range(15):
+                mid=(lo+hi)/2
+                pressure=ksoil*np.maximum(0,mid+relief)**1.15
+                if pressure.sum()*AREA>load: hi=mid
+                else: lo=mid
+            contact=pressure>50
+            shear=abs(omega*u[m])
+            slip=belt-(v-omega*side*.316)
+            # Pore volume closes under load. Compact thickness is implicit.
+            old=self.peak[s][m]
+            self.peak[s][m]=np.maximum(old,pressure)
+            fresh=np.maximum(pressure-old,0)/np.maximum(pressure,1)
+            compact=np.minimum(L[m],np.maximum(0,mid+relief)*fresh*2.4)
+            L[m]-=compact
+            z[m]-=compact*(1-RATIO)
+            self.tracks[s][m]|=contact
+            shove=np.minimum(L[m],np.maximum(0,mid+relief)*dt*(2*fresh+45*shear))
+            scour=contact*min(abs(slip)*dt*.018,.002)
+            kg=remove(m,shove+scour)
+            # Scatter locally toward shoe edges, biased by transverse skid.
+            for sign in [-1,1]:
+                share=.5+sign*.46*np.tanh(omega*u[m]*14)
+                dest=(np.c_[u[m]-slip*dt,side*.316+sign*(.055+abs(offset[m])*.45)]
+                      @rotation(a)[:2,:2].T+[x,y])
+                yy,xx=np.round(dest[:,::-1]/CELL).astype(int).T
+                ok=~self.fixed[yy,xx]
+                src=np.nonzero(m)
+                yy[~ok]=src[0][~ok]+s[0].start
+                xx[~ok]=src[1][~ok]+s[1].start
+                dh=kg*share/(1450*AREA)
+                self.peak[yy[dh>.0005],xx[dh>.0005]]=0
+                np.add.at(self.z,(yy,xx),dh)
+                np.add.at(self.loose,(yy,xx),dh)
+        if cut>0:
+            m=(abs(u-.55)<.13)&(abs(w)<.13)&~lock
+            tool=plane[m]-cut+.13-np.sqrt(np.maximum(0,.13**2-(u[m]-.55)**2))
+            depth=np.maximum(0,z[m]-tool)
+            depth*=min(1,.004*dt/(depth.sum()*AREA+1e-15))
+            kg=remove(m,depth).sum()
+            caught=min(kg*.90,max(0,1450*.026-self.hopper))
+            self.hopper+=caught
+            if kg>caught:
+                spill=np.exp(-((u-.45)/.045)**2)*(
+                    .7*np.exp(-(w/.095)**2)+.5*np.exp(-((abs(w)-.154)/.026)**2))
+                deposit(spill,kg-caught)
+        if dump and self.hopper:
+            kg=min(self.hopper,7*dt)
+            deposit(np.exp(-((u+.61)/.066)**2-(w/.19)**6),kg)
+            self.hopper-=kg
+        relax(z,L,lock,4)
+        self.attitude()
+        return bool(blocked)
+
+
+def relax(z,L,lock,passes):
+    a,b,c=map(np.ascontiguousarray,(z,L,lock))
+    LIB.slump(a.shape[1],len(a),CELL,a.ctypes.data,b.ctypes.data,c.ctypes.data,passes,FLOOR)
+    z[:],L[:]=a,b
+
+
+def local(x,y,a):
+    return np.cos(a)*x+np.sin(a)*y,-np.sin(a)*x+np.cos(a)*y
+
+
+def inside(poly,x,y):
+    mask=np.ones_like(x,bool)
+    for p,q in zip(poly,np.roll(poly,-1,axis=0)):
+        mask&=(q[0]-p[0])*(y-p[1])>=(q[1]-p[1])*(x-p[0])
+    return mask
