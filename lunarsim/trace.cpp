@@ -56,9 +56,25 @@ extern "C" void trace(
     double* shade,
     int threads,
     const Node* nodes,
-    const Triangle* tris)
+    const Triangle* tris,
+    const Node* cadNodes,
+    const Triangle* cadTris,
+    const V* links)
 {
-    Scene scene{w, h, count, cell, top, z, s, p, nodes, tris};
+    Scene scene{
+        w,
+        h,
+        count,
+        cell,
+        top,
+        z,
+        s,
+        p,
+        nodes,
+        tris,
+        cadNodes,
+        cadTris,
+        links};
 #pragma omp parallel for num_threads(threads) schedule(dynamic, 256)
     for (int i = 0; i < nr; i++)
     {

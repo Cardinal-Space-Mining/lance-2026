@@ -78,6 +78,12 @@ def build(out):
             depth=encode(Image.fromarray((depth*255).astype('uint8'))),
             cloud=encode(cloud,True),terrain=encode(map_image(z,initial,stats[i,1:4],polys)),
             change=encode(map_image(z,initial,stats[i,1:4],polys,True))))
+        for angle in ['overhead','chase']:
+            path=frame.with_name(frame.name+'_'+angle+'.jpg')
+            if path.exists():
+                frames[-1][angle]=base64.b64encode(path.read_bytes()).decode()
+        if len(stats[i])>=12:
+            frames[-1]['drive']=f'{stats[i,11]:+.2f} m/s   ·   Nose {np.degrees(stats[i,9]):+.1f}°   ·   Roll {np.degrees(stats[i,10]):+.1f}°'
     html=Path(__file__).with_name('viewer.html').read_text()
     (out/'replay.html').write_text(html.replace('/*DATA*/',json.dumps(frames)).replace('SEED_ID',str(info['seed'])))
 

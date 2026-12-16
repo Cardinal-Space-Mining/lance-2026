@@ -23,8 +23,10 @@ make -C lunarsim demo
 
 For a laptop without a compatible NVIDIA GPU, run `make -C lunarsim cpu`. On a headless system use `make -C lunarsim`, then `python3 lunarsim/run.py lunarsim/runs/check --cpu --seconds 1`. The commands below assume you have changed directories into `lunarsim`.
 
-**make demo** opens a desktop window and runs a dig, reverse, turn and dump cycle. It requires a graphical desktop and Tk (Ubuntu package `python3-tk`). It does not write training files. It is safe to run repeatedly.
+**make demo** opens the live crossing demo. Watch the robot descend into a wide trench, climb out and drive its left track along a narrower rut. **Dig** runs the excavate, reverse, turn and dump cycle. It requires a graphical desktop and Tk (Ubuntu package `python3-tk`). It does not write training files. It is safe to run repeatedly.
 
+* **1** selects a north-up overhead camera. **2** follows the robot from behind. **3** shows the height change. The right pane can show the front camera (**F**), LiDAR or individual rocks. Zoom changes the external field of view.
+* The two belt profiles run rear to front. A white dot carries load. A gray dot has lost contact or is lightly loaded. Height is measured at the body reference plane relative to the nominal arena floor. Positive nose and roll angles raise the front and left side respectively.
 * **W A S D** or arrow keys take over driving. Hold **E** to lower the cutter, or **Q** to empty the hopper. Try holding **W + E** together for several seconds and reverse with **S**.
 * **Space** pauses. **R** starts over. **Run plan** switches back to automatic driving. **New seed** changes soil and rock geometry.
 * **Change** shows displacement from the start in teal for excavation and amber for deposits. **Soil** shows shaded relief. Pause and switch to **Before** for comparison. Drag the white line to inspect a cross section. Both curves show absolute height at the same location. The heights use 32 pixels per 10 cm. **Outline** hides the chassis overlay. Zoom changes the width of the plot.
@@ -33,15 +35,21 @@ For a laptop without a compatible NVIDIA GPU, run `make -C lunarsim cpu`. On a h
 
 On another Linux machine install a C++17 compiler with OpenMP, Make, Python 3.10+, Tk and the packages in `requirements.txt`. Run `make` after editing trace.cpp.
 
+### LANCE visuals
+
+External views automatically use the LANCE 2026 base and hopper visuals in the neighboring `csm-sim/assets/gz/lance2` checkout. The first run reads the Blender COLLADA exports and caches link-local geometry. The team CAD and generated cache stay outside this branch. If unavailable, a procedural robot is used. The view identifies the active model.
+
+Run `LUNARSIM_LANCE2=/path/to/lance2 python3 robot_cad.py` to rebuild the cache after changing the team model or using a different checkout. This importer expects the LANCE 2026 Z-up metre export and the full Git LFS files. It clusters vertices within 4 mm cells. The hopper rotates about the SDF pivot according to the commanded cut. While driving, CUDA rasterizes the CAD into a depth buffer and shadow map and compares that depth with terrain ray hits. Paused and recorded images ray trace the CAD directly. The CAD track assembly is rigid. The rolling contacts represent the belt support, not individually animated CAD rollers. Training sensors retain their simplified self-occlusion geometry.
+
 ### GPU execution
 
 The window header displays CUDA or CPU. Both `make demo` and `python3 run.py` default to CUDA. They stop with an error if CUDA cannot start. Use `make cpu` or `python3 run.py runs/cpu_sample --cpu` for explicit CPU execution.
 
 The GPU handles track load and soil displacement, cutting, dumping, paired slope exchanges, LiDAR ray tracing, RGB and depth generation, material shading, shadow rays, and the live relief map. Python on the CPU handles motion integration, obstacles, chassis attitude, mesh generation and acceleration tree construction, LiDAR timing/noise and filtering, transfer to and from GPU memory, Tk controls and file output. Device memory for the mesh hierarchy is reused across frames. Soil transfers use a local window. The CPU and CUDA paths differ in avalanche update order and texture/noise details. They do not promise identical images or trajectories.
 
-The native CUDA driver and NVRTC runtime compiler are required. The local loader finds NVRTC in the workspace's .venv-rocks. On another machine install `nvidia-cuda-nvrtc` in the current Python environment or set `LUNARSIM_NVRTC` to the shared library. The current CUDA target is compute capability 8.9 or newer. The first launch includes compilation. `make gpu-test` compares a clean frame to CPU geometry, times a dig cycle and runs eight checks with CUDA enabled. `make test` runs the CPU checks. A standalone relaxation unit test uses the CPU helper in either mode. The dig-cycle test exercises the GPU slope solver.
+The native CUDA driver and NVRTC runtime compiler are required. The local loader finds NVRTC in the workspace's .venv-rocks. On another machine install `nvidia-cuda-nvrtc` in the current Python environment or set `LUNARSIM_NVRTC` to the shared library. The current CUDA target is compute capability 8.9 or newer. The first launch includes compilation. `make gpu-test` compares a clean frame to CPU geometry, times a dig cycle and runs eleven checks with CUDA enabled. `make test` runs the CPU checks. A standalone relaxation unit test uses the CPU helper in either mode. The dig-cycle test exercises the GPU slope solver.
 
-On the RTX 2000 Ada laptop, the 22 s benchmark gave median step times of 3.4 ms for soil, 5.5 ms for LiDAR and 32.8 ms for 640 × 360 camera capture. These are individual timings. Live view renders a 400-pixel-wide camera or another selected view plus the terrain plot. The more expensive rock inspector and machine power settings can change frame rates.
+On the RTX 2000 Ada laptop, the 22 s benchmark gave median step times of 2.6 ms for soil, 4.4 ms for LiDAR and 30.5 ms for 640 × 360 camera capture. These are individual timings. A short hidden-window test with the CAD overhead view and front camera active reported about 16 FPS. The more expensive rock inspector and machine power settings can change frame rates.
 
 ### Rock surface
 
@@ -53,6 +61,7 @@ Each rock component starts from an irregular hull. A subdivided icosphere sample
 
 | Run | What to look at |
 | --- | --- |
+| [crossing.json](crossing.json) | Use seed 11. Compare pitch through the first cut with roll through the second. |
 | [cycle.json](cycle.json) | An 8 s moving cut followed by reversing, turning and dumping. Pause at 12 s to see the rut and trench in the camera. |
 | [return.json](return.json) | The robot unloads, advances and turns back to see its own pile. |
 | [survey.json](survey.json) | Close survey of a buried slab, split rock, angular block and rounded stone. |
@@ -60,6 +69,8 @@ Each rock component starts from an irregular hull. A subdivided icosphere sample
 Generated runs are ignored by Git. Choose fresh output names.
 
 ```sh
+python3 run.py runs/cross --plan crossing.json --seed 11 --observers --camera-stride 10
+python3 replay.py runs/cross
 python3 run.py runs/a --seed 7 --camera-stride 5
 python3 run.py runs/b --plan return.json --seed 19 --camera-stride 10
 python3 run.py runs/c --plan survey.json --seed 34 --camera-stride 5
@@ -70,13 +81,13 @@ python3 replay.py runs/a
 
 Copy a JSON plan. The start is [x m, y m, yaw radians], with positive yaw counterclockwise from +x. Each command is [seconds, left belt m/s, right belt m/s, cutter depth m, dump]. Positive speeds drive forward. The cutter follows the local vehicle plane. Steps are 50 ms, durations round to whole steps. Use `--seconds 3` for a short check. To drive from Python, construct `arena.Arena(seed)` and call `step(left, right, cut, dump)` per tick. A true return indicates blocked motion. Set pose and call attitude() before stepping from a custom start.
 
-Omit features for a random layout. Provide an empty list for open soil. Entries follow the examples in survey.json. Rock dimensions are full length, width and height in metres before burial and tilt. The two-piece split style can extend past that envelope. Pit arguments are radius and depth. Keep custom objects inside the arena, away from one another, walls and the start. The generator checks starting clearance but does not certify a traversable competition route. Roughness scales the background, gravel and older impressions. Random geometry varies with seed. Split datasets by arena and seed, never by neighboring frames alone.
+Omit features for a random layout. Provide an empty list for open soil. Entries follow the examples in survey.json. Rock dimensions are full length, width and height in metres before burial and tilt. The two-piece split style can extend past that envelope. Pit arguments are radius and depth. Pre-cut trenches use `["trench", x, y, length, lip_width, depth, yaw]` with distances in metres and axis angle in radians. These depressions are part of the initial terrain. They appear under Soil and in the semantic masks even when the Change map is blank. Keep custom objects inside the arena, away from one another, walls and the start. The generator checks starting clearance but does not certify a traversable competition route. Roughness scales the background, gravel and older impressions. Random geometry varies with seed. Split datasets by arena and seed, never by neighboring frames alone.
 
 ### Soil and vehicle
 
-The 689 × 501 grid stores a 1 cm sample spacing and a bed floor at −45 cm. Multiscale surface relief, loose patches, old track patterns, gravel, boot marks and asymmetric depressions all alter the geometry. A tracked body estimates height, pitch and roll from both footprints. A nonlinear pressure solve distributes half of the loaded weight to each track. Peak load limits repeated compaction. Grousers, lateral skid and slip move material toward the edges. A cylindrical cutter removes up to 4 L/s. The hopper accepts 90% until its 26 L loose capacity, with surplus returned around the trench. Dumping adds loose material behind the robot. Eight-neighbor relaxation lets loose slopes slide at about 38 degrees while compact banks hold steeper slopes.
+The 689 × 501 grid stores a 1 cm sample spacing and a bed floor at −45 cm. Multiscale surface relief, loose patches, old track patterns, gravel, boot marks and asymmetric depressions all alter the geometry. Seven support stations per belt roll a 69.9 mm radius profile across three strips. Damped, compression-only contact forces integrate body height, pitch and roll in substeps of at most 5 ms. Hopper weight and acceleration change the reaction loads. The soil pressure solve uses each side’s dynamic load and belt offsets. A narrow gap can leave the center of a track unsupported while both ends bridge the gap. Wider cuts permit descent. Speed responds to rising terrain, uneven support and throttle changes. These stiffness, damping, travel and traction parameters are estimates and have not been fitted to instrumented trench crossings. Peak load limits repeated compaction. Grousers, lateral skid and slip move material toward the edges. A cylindrical cutter removes up to 4 L/s. The hopper accepts 90% until its 26 L loose capacity, with surplus returned around the trench. Dumping adds loose material behind the robot. Eight-neighbor relaxation lets loose slopes slide at about 38 degrees while compact banks hold steeper slopes.
 
-The conserved mass in kg is 1800 times cell area times the sum of compact thickness, plus 1450 times cell area times the sum of loose thickness, plus hopper mass. The two densities, 61 kg empty mass, local pressure law, cut limit, spill pattern and illumination are modeling assumptions. This is a column and contact model. It does not resolve individual grains, undercuts, dust, moving boulders, motor dynamics, load-induced pitch or force feedback at the cutter. Rocks and walls stop footprint motion. The soil affects slip and attitude. Slumping runs locally around the current vehicle. Deep ruts over 3 cm count as trenches in the change labels. This can confound a model intended to recognize cutter-only trenches.
+The conserved mass in kg is 1800 times cell area times the sum of compact thickness, plus 1450 times cell area times the sum of loose thickness, plus hopper mass. The two densities, 61 kg empty mass, local pressure law, cut limit, spill pattern and illumination are modeling assumptions. This is a column and contact model. It does not resolve individual grains, undercuts, dust, moving boulders, motor dynamics, a fully articulated suspension or cutter reaction torque. Rocks and walls stop footprint motion. The soil affects slip and attitude. Slumping runs locally around the current vehicle. Deep ruts over 3 cm count as trenches in the change labels. This can confound a model intended to recognize cutter-only trenches.
 
 ### Data contract
 
@@ -84,8 +95,8 @@ The conserved mass in kg is 1800 times cell area times the sum of compact thickn
 * `raw.npz` contains scan_t and scan_ptr. Scan i uses rows scan_ptr[i] through scan_ptr[i+1] exclusive. pts_mm contains noisy integer LiDAR coordinates in millimetres. intensity is a normalized proxy. semantic and instance are per-return truth. truth_xyz is the noiseless world hit, **for evaluation only**. beam indexes beams, whose columns are sweep fraction, hardware layer, and three unit direction components. pose_t and pose give base x,y,z and quaternion x,y,z,w. T_base_lidar and T_base_camera are extrinsics.
 * The first sweep is stationary. Later sweeps interpolate sensor translation and rotation from the previous pose. The surface and body geometry use the end-of-sweep state. Frame `frames/000240.png` matches scan 240. The accompanying NPZ holds K, T_world_camera, depth in metres along the optical axis, semantic, instance, time and scan_index. Zero depth is a miss. Project a world point by applying the inverse camera pose and K, then dividing by camera z. Respect occlusions and motion when matching points.
 * Class IDs 0 through 8 mean miss, soil, rock, crater, trench, pile, track, structure and robot. Rock instances start at 1. Zero means no rock. Ground change labels use ±30 mm from initial elevation. The RGB camera is a proposed 90° pinhole mount above the LiDAR, with randomized lighting, shadows and approximate noise. Use `--width 1280 --height 720 --fov 90 --camera-stride 4` for 5 Hz images. `--clean` removes measurement noise and stochastic dropout.
-* `env/` includes rock meshes, crater outlines and the initial field. `dump/z_*.f32` stores row-major elevations by milliseconds. `soil.npz` contains final soil, loose thickness, ground classes and fixed mask. `physics.csv` logs pose, hopper kg, obstructions, softness and mass error. `run.json` records the plan and an absolute env path for the legacy reader. Update env if moving a run.
-* The replay shows true hit positions, with robot and high returns hidden. Its overhead robot and rock footprints are schematic.
+* `env/` includes rock meshes, crater outlines and the initial field. `dump/z_*.f32` stores row-major elevations by milliseconds. `soil.npz` contains final soil, loose thickness, ground classes and fixed mask. `physics.csv` logs pose, hopper kg, obstructions, softness, mass error, height, nose and roll angles, forward speed, vertical acceleration and left/right normal forces. `run.json` records the plan and an absolute env path for the legacy reader. Update env if moving a run.
+* The replay shows true hit positions, with robot and high returns hidden. Terrain and change maps use schematic footprints. Pass `--observers` to run.py to add ray-traced overhead and chase views synchronized with the front camera at terrain snapshot times.
 
 ### Rocklabel
 

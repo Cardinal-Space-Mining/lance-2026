@@ -26,6 +26,10 @@ nav{margin-top:22px}output,b{font:600 16px monospace}p{color:#a6b8c9;line-height
 const data=/*DATA*/;
 const el=id=>document.getElementById(id), slider=el('slider'), mode=el('mode'), mapMode=el('mapMode');
 slider.max=data.length-1;
+for (const key of ['chase','overhead']){
+ if(data.every(f=>f[key])) mapMode.add(new Option(key==='chase'?'Chase':'Overhead',key),0);
+}
+mapMode.selectedIndex=0;
 function show(){
  let f=data[slider.value];
  for(let [id,k] of [['cam',mode.value],['arena',mapMode.value]])
@@ -33,7 +37,7 @@ function show(){
  el('time').textContent=f.time.toFixed(2)+' s';
  el('kg').textContent=f.kg.toFixed(2)+' kg';
  el('count').textContent=f.points.toLocaleString()+' returns';
- el('caption').textContent=({change:'Soil displacement  ·  teal '+f.low+' mm  /  amber +'+f.high+' mm',terrain:'Light comes from the upper left. The orange end faces forward.',cloud:'One sweep at true hit locations, excluding the robot and hits above 1.4 m.'})[mapMode.value];
+ el('caption').textContent=({overhead:f.drive,chase:f.drive,change:'Soil displacement  ·  teal '+f.low+' mm  /  amber +'+f.high+' mm',terrain:'Light comes from the upper left. The orange end faces forward.',cloud:'One sweep at true hit locations, excluding the robot and hits above 1.4 m.'})[mapMode.value];
  el('note').textContent=({rgb:'Simulated exposure at the end of the LiDAR sweep.',mask:'Surface labels for visible pixels. Colors match the LiDAR view.',depth:'Optical depth from warm (near) to blue (6 m or farther).'})[mode.value];
 }
 let timer;

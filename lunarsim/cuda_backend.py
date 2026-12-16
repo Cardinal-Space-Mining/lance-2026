@@ -116,10 +116,11 @@ class CUDA:
     def geometry(self,s):
         a = s.a
         h,w = s.height.shape
+        cad = [self.upload('cad'+str(i),buf,i<2) for i,buf in enumerate(s.cad)] if s.cad else [P()]*3
         return (I(w), I(h), I(len(s.objects)), D(s.height.max()+.001),
                 self.upload('surface',s.height),self.upload('objects',s.objects),
                 self.upload('planes',s.planes),self.upload('nodes',a.nodes,True) if a.tris.size else P(),
-                self.upload('tris',a.tris,True) if a.tris.size else P())
+                self.upload('tris',a.tris,True) if a.tris.size else P(),*cad)
 
     def trace(self,s,o,d,out,lights,shade):
         if not len(d): return
@@ -131,18 +132,38 @@ class CUDA:
         if lights is not None:
             self.read('shade',shade)
 
+    def raster(self,s,geometry,key,eye,projection,w,h):
+        matrix=self.upload(key+'matrix',np.ascontiguousarray(np.vstack([eye,projection]),float))
+        pixels=self.buffer(key,w*h*8)
+        self.call('cuMemsetD8_v2',pixels,255,ct.c_size_t(w*h*8))
+        n=len(s.cad[1])
+        self.launch('raster',(n+127)//128,I(n),*geometry[-2:],matrix,I(w),I(h),pixels)
+        return pixels,matrix
+
     def render(self,s,K,w,h,R,o,lights,light_rng,rng,clean):
         view = np.ascontiguousarray(np.vstack([o,(R@np.linalg.inv(K)).T]),float)
         n = len(s.a.rocks)+1
         pigments = light_rng.uniform(.13,.39,(n,1))*light_rng.uniform(.86,1.1,(n,3))
         outputs = dict(rgb=np.empty((h,w,3),'u1'),depth=np.empty((h,w),'f'),
                        semantic=np.empty((h,w),'u1'),instance=np.empty((h,w),'u2'))
-        self.launch('render',(w*h+127)//128,*self.geometry(s),I(w),I(h),
+        geom=self.geometry(s)
+        visible=shadow=projection=P()
+        if s.cad and getattr(s,'preview',False):
+            visible,_=self.raster(s,geom,'visible',o,K@R.T,w,h)
+            forward=s.a.base+[0.,0.,.26]-lights[0]
+            forward/=np.linalg.norm(forward)
+            right=np.cross(forward,[0.,1.,0.])
+            right/=np.linalg.norm(right)
+            lamp=np.stack([right,np.cross(forward,right),forward])
+            f=185*np.linalg.norm(lights[0]-s.a.base)
+            proj=np.array([[f,0,256],[0,f,256],[0,0,1]])@lamp
+            shadow,projection=self.raster(s,geom,'shadow',lights[0],proj,512,512)
+        self.launch('render',(w*h+127)//128,*geom,I(w),I(h),
                     self.upload('view',view),self.upload('lamps',lights),
                     self.upload('pigments',pigments),self.upload('color',s.a.color,True),
                     self.upload('labels',s.labels),D(light_rng.uniform(.86,1.14)),
                     I(0 if clean else int(rng.integers(2**31))),I(clean),
-                    *(self.buffer(k,v.nbytes) for k,v in outputs.items()))
+                    *(self.buffer(k,v.nbytes) for k,v in outputs.items()),visible,shadow,projection)
         for k,v in outputs.items():
             self.read(k,v)
         return outputs
@@ -151,7 +172,8 @@ class CUDA:
         x,y,yaw = a.pose
         a.travel += np.array([left,right])*dt
         params = np.array([x-s[1].start*.01,y-s[0].start*.01,np.cos(yaw),np.sin(yaw),
-                           a.base[2],*a.grade,v,omega,left,right,*a.travel,dt,cut,dump],float)
+                           a.base[2],*a.grade,v,omega,left,right,*a.travel,dt,cut,dump,
+                           *a.chassis.forces.sum(axis=1),*a.chassis.offset.ravel()],float)
         fields = (a.z,a.loose,a.peak,a.tracks)
         state = np.stack([field[s] for field in fields],axis=-1)
         h,w = state.shape[:2]

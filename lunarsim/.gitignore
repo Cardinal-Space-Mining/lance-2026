@@ -2,3 +2,4 @@ trace.so
 __pycache__/
 runs/
 .venv/
+.cad-cache*.npz

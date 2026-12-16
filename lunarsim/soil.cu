@@ -69,6 +69,7 @@ struct Step
 {
     double x, y, c, s, base, dx, dy, velocity, omega, left, right, travelL,
         travelR, dt, cut, dump;
+    double load[2], offset[2][7];
     __device__ double u(int i, int w) const
     {
         return c * (.01 * (i % w) - x) + s * (.01 * (i / w) - y);
@@ -104,6 +105,10 @@ extern "C" __global__ void press(SOIL_ARGS)
     int t = threadIdx.x;
     Step p = *plan;
     double side = blockIdx.x ? -1. : 1.;
+    if (p.load[blockIdx.x] < 1.)
+    {
+        return;
+    }
     double travel = blockIdx.x ? p.travelR : p.travelL;
     double slip =
         (blockIdx.x ? p.right : p.left) - (p.velocity - p.omega * side * .316);
@@ -125,7 +130,13 @@ extern "C" __global__ void press(SOIL_ARGS)
         cells[j] = i;
         double phase = u + travel;
         bool cleat = phase - .061 * floor(phase / .061) < .016;
-        height[j] = a[i].z - (p.base + p.dx * u + p.dy * v) + .006 * cleat;
+        double pos = fmin(6., fmax(0., (u + .30) * 10));
+        int left = min(5, int(pos));
+        const double* offsets = p.offset[blockIdx.x];
+        double sag =
+            offsets[left] + (pos - left) * (offsets[left + 1] - offsets[left]);
+        height[j] =
+            a[i].z - (p.base + p.dx * u + p.dy * v) - sag + .006 * cleat;
         k[j] = 5200 / pow(.003 + .020 * fmin(a[i].loose / .11, 1.), 1.15);
     }
     __syncthreads();
@@ -155,7 +166,7 @@ extern "C" __global__ void press(SOIL_ARGS)
         {
             total += k[j] * pow(fmax(0., mid + height[j]), 1.15);
         }
-        if (reduce256(total) * .0001 > (61 + *hopper) * 9.81 / 2)
+        if (reduce256(total) * .0001 > p.load[blockIdx.x])
         {
             hi = mid;
         }

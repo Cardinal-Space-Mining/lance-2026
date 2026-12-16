@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 from scipy.spatial.transform import Rotation
 
+from observer import observe
 from arena import Arena, CELL, CLASSES, W,H
 from sensors import Scene, camera, scan, intrinsics, KSC,NOMINAL,LR,CR,LIDAR,CAM,transform
 
@@ -66,13 +67,19 @@ def simulate(args):
         scans.append(scan(scene,prev,lidar_rng,args.clean,args.nominal))
         poses.append(np.r_[a.base,Rotation.from_matrix(a.R).as_quat()])
         t=i/20
-        metrics.append([t,*a.pose,a.hopper,float(blocked),a.soft,a.mass()-a.original_mass])
+        metrics.append([t,*a.pose,a.hopper,float(blocked),a.soft,a.mass()-a.original_mass,
+                        a.base[2],*np.arctan(a.grade),a.chassis.speed,a.chassis.vertical_accel,
+                        *a.chassis.forces.sum(axis=1)])
         if i%args.camera_stride==0 or i==len(commands):
             data=camera(scene,K,args.width,args.height,cam_rng,args.clean)
             name=f'{i:06d}'
             image=Image.fromarray(data.pop('rgb'))
             image.save(out/'frames'/f'{name}.png',compress_level=2)
             np.savez_compressed(out/'frames'/f'{name}.npz',**data,scan_index=i,time=t)
+            if args.observers and (i%10==0 or i==len(commands)):
+                for follow,angle in [(False,'overhead'),(True,'chase')]:
+                    view=observe(a,480,300,follow)
+                    Image.fromarray(view['rgb']).save(out/'frames'/f'{name}_{angle}.jpg',quality=91)
             frames.append(i)
         if i%10==0 or i==len(commands):
             a.z.astype('<f4').tofile(out/'dump'/f'z_{i*50}.f32')
@@ -85,12 +92,12 @@ def simulate(args):
              beams=NOMINAL if args.nominal else KSC,T_base_lidar=transform(LR,LIDAR),
              T_base_camera=transform(CR,CAM))
     np.savez_compressed(out/'soil.npz',z=a.z,loose=a.loose,semantic=a.labels(),fixed=a.fixed)
-    np.savetxt(out/'physics.csv',metrics,delimiter=',',header='time,x,y,yaw,hopper_kg,blocked,soft,mass_error_kg')
+    np.savetxt(out/'physics.csv',metrics,delimiter=',',header='time,x,y,yaw,hopper_kg,blocked,soft,mass_error_kg,z,nose_rad,roll_rad,speed_mps,vertical_mps2,left_N,right_N')
     write(out/'run.json',dict(seed=args.seed,env=str(out/'env'),duration=times[-1],plan=plan,
             device=cuda_backend.current().name if cuda_backend.current() else "CPU",
             frames=frames,classes=CLASSES,clean=args.clean,nominal=args.nominal,
             width=args.width,height=args.height,hfov=args.fov))
-    print(out,'max mass error kg',np.max(np.abs(np.array(metrics)[:,-1])))
+    print(out,'max mass error kg',np.max(np.abs(np.array(metrics)[:,7])))
 
 
 if __name__=='__main__':
@@ -105,6 +112,7 @@ if __name__=='__main__':
     p.add_argument('--camera-stride',type=int,default=4)
     p.add_argument('--clean',action='store_true')
     p.add_argument('--nominal',action='store_true')
+    p.add_argument('--observers', action='store_true', help='Include external views in replay')
     p.add_argument('--cpu',action='store_true')
     args=p.parse_args()
     if min(args.width,args.height,args.camera_stride)<1 or not 0<args.fov<180:

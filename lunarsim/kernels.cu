@@ -58,9 +58,14 @@ __device__ double illuminate(const Scene& s, V p, Hit a, const V* lights)
 }
 #define SCENE_ARGS                                                             \
     int w, int h, int count, double top, const float *z, const Solid *objects, \
-        const Plane *planes, const Node *nodes, const Triangle *tris
-#define WORLD                                                          \
-    Scene s { w, h, count, .01, top, z, objects, planes, nodes, tris }
+        const Plane *planes, const Node *nodes, const Triangle *tris,          \
+        const Node *cadNodes, const Triangle *cadTris, const V *links
+#define WORLD                                                             \
+    Scene s                                                               \
+    {                                                                     \
+        w, h, count, .01, top, z, objects, planes, nodes, tris, cadNodes, \
+            cadTris, links                                                \
+    }
 extern "C" __global__ void cast_rays(
     SCENE_ARGS,
     int n,
@@ -122,6 +127,80 @@ __device__ unsigned char encode(float x, unsigned seed, bool clean)
     }
     return (unsigned char)(255 * powf(fminf(1, fmaxf(x, 0)), 1 / 2.2f) + .5f);
 }
+// Interactive CAD pass. Pack positive optical depth and the primitive index
+// into one atomic update, so simultaneous writes cannot mismatch the normal.
+using Pixel = unsigned long long;
+__device__ V cameraSpace(V p, const V* m)
+{
+    V r = p + m[0] * (-1);
+    return {r.dot(m[1]), r.dot(m[2]), r.dot(m[3])};
+}
+__device__ V worldVector(V v, const V* frame)
+{
+    return frame[1] * v.x + frame[2] * v.y + frame[3] * v.z;
+}
+extern "C" __global__ void raster(
+    int count,
+    const Triangle* mesh,
+    const V* links,
+    const V* matrix,
+    int w,
+    int h,
+    Pixel* buffer)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count)
+    {
+        return;
+    }
+    const V* f = links + 1 + (i >= int(links[0].y) ? 4 : 0);
+    const Triangle& t = mesh[i];
+    V a = f[0] + worldVector(t.a, f);
+    V b = cameraSpace(a + worldVector(t.u, f), matrix);
+    V c = cameraSpace(a + worldVector(t.v, f), matrix);
+    a = cameraSpace(a, matrix);
+    if (a.z < .015 || b.z < .015 || c.z < .015)
+    {
+        return;
+    }
+    float x = a.x / a.z, y = a.y / a.z, u = b.x / b.z, v = b.y / b.z,
+          s = c.x / c.z, r = c.y / c.z;
+    int left = max(0, (int)ceilf(fminf(x, fminf(u, s))));
+    int right = min(w - 1, (int)floorf(fmaxf(x, fmaxf(u, s))));
+    int top = max(0, (int)ceilf(fminf(y, fminf(v, r))));
+    int bottom = min(h - 1, (int)floorf(fmaxf(y, fmaxf(v, r))));
+    if (left > right || top > bottom)
+    {
+        return;
+    }
+    u -= x;
+    v -= y;
+    s -= x;
+    r -= y;
+    float det = u * r - s * v;
+    if (fabsf(det) < 1e-7f)
+    {
+        return;
+    }
+    for (int j = top; j <= bottom; j++)
+    {
+        for (int k = left; k <= right; k++)
+        {
+            float l = ((k - x) * r - (j - y) * s) / det;
+            float m = ((j - y) * u - (k - x) * v) / det;
+            if (l < 0 || m < 0 || l + m > 1)
+            {
+                continue;
+            }
+            float depth = 1.f / ((1 - l - m) / float(a.z) + l / float(b.z) +
+                                 m / float(c.z));
+            atomicMin(
+                buffer + j * w + k,
+                (Pixel(__float_as_uint(depth)) << 32) | unsigned(i));
+        }
+    }
+}
+
 extern "C" __global__ void render(
     SCENE_ARGS,
     int width,
@@ -137,7 +216,10 @@ extern "C" __global__ void render(
     unsigned char* rgb,
     float* depth,
     unsigned char* semantic,
-    unsigned short* instance)
+    unsigned short* instance,
+    const Pixel* visible,
+    const Pixel* shadow,
+    const V* lightMatrix)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= width * height)
@@ -148,16 +230,54 @@ extern "C" __global__ void render(
     V o = view[0], d = view[1] * (i % width) + view[2] * (i / width) + view[3];
     double inv = 1 / sqrt(d.dot(d));
     d = d * inv;
+    if (visible)
+    {
+        s.links = nullptr;
+    }
     Hit a = s.cast(o, d, 20);
+    if (visible && visible[i] != ~Pixel(0))
+    {
+        double t = __uint_as_float(unsigned(visible[i] >> 32)) / inv;
+        if (t < a.t)
+        {
+            unsigned index = unsigned(visible[i]);
+            const Triangle& tri = cadTris[index];
+            V n = worldVector(
+                tri.na,
+                links + 1 + (index >= unsigned(links[0].y) ? 4 : 0));
+            if (n.dot(d) > 0)
+            {
+                n = n * (-1);
+            }
+            a = {t, n, tri.id};
+        }
+    }
     V p = o + d * a.t;
     int ix = min(w - 1, max(0, (int)round(p.x * 100)));
     int iy = min(h - 1, max(0, (int)round(p.y * 100)));
     int idx = iy * w + ix;
     int id = (int)a.id;
     instance[i] = id >= 100 ? id - 99 : 0;
-    semantic[i] = id >= 100 ? 2 : (id == 1 ? labels[idx] : id);
+    semantic[i] = id >= 100 ? 2 : (id == 1 ? labels[idx] : min(id, 8));
     depth[i] = id ? a.t * inv : 0;
     double e = id ? illuminate(s, p, a, lights) * exposure : 0;
+    if (shadow)
+    {
+        V q = cameraSpace(p, lightMatrix);
+        if (q.z > .01)
+        {
+            int u = int(round(q.x / q.z)), v = int(round(q.y / q.z));
+            if (u >= 0 && v >= 0 && u < 512 && v < 512)
+            {
+                Pixel sample = shadow[v * 512 + u];
+                if (sample != ~Pixel(0) &&
+                    q.z > __uint_as_float(unsigned(sample >> 32)) + .009)
+                {
+                    e *= .52;
+                }
+            }
+        }
+    }
     float x = p.x, y = p.y, zp = p.z;
     float g = grain(p, 840);
     V albedo{.27, .272, .245};
@@ -204,9 +324,22 @@ extern "C" __global__ void render(
             albedo = {.62, .64, .62};
         }
     }
-    else if (id == 8)
+    else if (id >= 8 && id <= 14)
     {
-        albedo = {.12, .094, .06};
+        const V paint[] = {
+            {.042,  .05,  .06},
+            { .55,  .60,  .64},
+            {  .9, .265, .026},
+            { .85, .023,  .01},
+            {.065,  .18,  .25},
+            { .14,  .16,  .18},
+            {.248, .226,  .19}
+        };
+        albedo = paint[id - 8];
+    }
+    else if (id >= 16 && id < 100 && links)
+    {
+        albedo = links[9 + id - 16];
     }
     rgb[3 * i] = encode(albedo.x * e, seed + 3 * i, clean);
     rgb[3 * i + 1] = encode(albedo.y * e, seed + 3 * i + 1, clean);

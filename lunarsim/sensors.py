@@ -7,7 +7,7 @@ from scipy.ndimage import map_coordinates
 from scipy.spatial.transform import Rotation
 from arena import LIB,I,D,P,CELL,rotation,box,Geometry
 
-LIB.trace.argtypes=[I,I,I,D,D,P,P,P,I,P,P,P,P,P,I,P,P]
+LIB.trace.argtypes=[I,I,I,D,D,P,P,P,I,P,P,P,P,P,I,P,P,P,P,P]
 LIB.trace.restype=None
 LIDAR=np.array([.5156,0,.5691])
 CAM=np.array([.575,0,.69])
@@ -55,6 +55,7 @@ NOMINAL[:,0]/=2880
 class Scene:
     def __init__(self,a,robot=True):
         self.a=a
+        self.cad=None
         self.height=np.ascontiguousarray(a.z,np.float32)
         self.labels=a.labels()
         g=Geometry()
@@ -89,13 +90,16 @@ class Scene:
                       self.height.ctypes.data,self.objects.ctypes.data,self.planes.ctypes.data,
                       n,o.ctypes.data,d.ctypes.data,out.ctypes.data,
                       lights.ctypes.data if lights is not None else None,shade.ctypes.data,THREADS,
-                      self.a.nodes.ctypes.data if len(self.a.tris) else None,self.a.tris.ctypes.data)
+                      self.a.nodes.ctypes.data if len(self.a.tris) else None,self.a.tris.ctypes.data,
+                      *([x.ctypes.data for x in self.cad] if self.cad else [None]*3))
         r=out[:,0]
         xyz=o+d*r[:,None]
         ix=np.clip(np.rint(xyz[:,0]/CELL).astype(int),0,w-1)
         iy=np.clip(np.rint(xyz[:,1]/CELL).astype(int),0,h-1)
         ids=out[:,4].astype(np.uint16)
         cls=np.where(ids>=100,2,ids).astype(np.uint8)
+        self.materials=ids
+        cls[(ids>=8)&(ids<100)]=8
         ground=ids==1
         cls[ground]=self.labels[iy[ground],ix[ground]]
         return r,xyz,out[:,1:4],cls,np.where(ids>=100,ids-99,0),shade,(iy,ix)
@@ -170,7 +174,12 @@ def camera(scene,K,width,height,rng,clean=False,view=None):
     rgb[wall]=ribs[wall,None]*[.82,.9,1]
     rgb[wall&(z<.28)]=[.085,.09,.083]
     rgb[wall&(z>2.65)]=[.62,.64,.62]
-    rgb[c==8]=[.12,.094,.06]
+    materials=np.array([[.042,.05,.06],[.55,.60,.64],[.9,.265,.026],
+                        [.85,.023,.01],[.065,.18,.25],[.14,.16,.18],[.248,.226,.19]])
+    if scene.cad:
+        materials=np.vstack([materials,np.zeros(3),scene.cad[2][9:]])
+    body=c==8
+    rgb[body]=materials[scene.materials[body]-8]
     # Broad contact shading from the terrain horizon on two spatial scales.
     soil=(c==1)|((c>=3)&(c<=6))
     from scipy.ndimage import gaussian_filter

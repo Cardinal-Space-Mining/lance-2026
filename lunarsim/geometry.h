@@ -107,8 +107,12 @@ struct Scene
     const Plane* planes;
     const Node* nodes;
     const Triangle* tris;
+    const Node* cadNodes;
+    const Triangle* cadTris;
+    const V* links;
 
-    DEVICE void rocks(V o, V d, V inv, Hit& hit) const
+    DEVICE static void
+        mesh(V o, V d, V inv, Hit& hit, const Node* nodes, const Triangle* tris)
     {
         if (!nodes)
         {
@@ -227,7 +231,43 @@ struct Scene
                 hit = {enter, n, s.id};
             }
         }
-        rocks(o, d, inv, hit);
+        mesh(o, d, inv, hit, nodes, tris);
+        if (links)
+        {
+            // Rigid link-local trees stay resident while the chassis and
+            // hopper rotate independently. Transform only the ray and normal.
+            for (int k = 0; k < 2; k++)
+            {
+                const V* frame = links + 1 + 4 * k;
+                V delta = o + frame[0] * (-1);
+                V u{frame[1].dot(delta),
+                    frame[2].dot(delta),
+                    frame[3].dot(delta)};
+                V v{frame[1].dot(d), frame[2].dot(d), frame[3].dot(d)};
+                V reciprocal{
+                    1 / (v.x ? v.x : 1e-20),
+                    1 / (v.y ? v.y : 1e-20),
+                    1 / (v.z ? v.z : 1e-20)};
+                double prior = hit.t;
+                mesh(
+                    u,
+                    v,
+                    reciprocal,
+                    hit,
+                    cadNodes + k * int(links[0].x),
+                    cadTris + k * int(links[0].y));
+                if (hit.t < prior)
+                {
+                    V n = hit.normal;
+                    hit.normal =
+                        frame[1] * n.x + frame[2] * n.y + frame[3] * n.z;
+                    if (hit.normal.dot(d) > 0)
+                    {
+                        hit.normal = hit.normal * (-1);
+                    }
+                }
+            }
+        }
         if (o.z > top && d.z >= 0)
         {
             return hit;

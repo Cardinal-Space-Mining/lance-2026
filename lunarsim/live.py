@@ -13,11 +13,14 @@ from scipy.ndimage import gaussian_filter, map_coordinates
 from arena import Arena, CELL
 from sensors import Scene, camera, intrinsics, scan
 from replay import PALETTE
+from observer import observe
+import robot_cad
+from chassis import AXLES, SIDES
 
 ROOT = Path(__file__).parent
 BG, PANEL, INK, MUTED = '#0b1119', '#162330', '#f2f6fa', '#afc0d1'
 TEAL, GOLD = '#58e0cf', '#ffb96e'
-PLANS = {'Dig': ('cycle.json', 7), 'Dump': ('return.json', 19), 'Rocks': ('survey.json', 34)}
+PLANS = {'Cross': ('crossing.json', 11), 'Dig': ('cycle.json', 7), 'Dump': ('return.json', 19), 'Rocks': ('survey.json', 34)}
 
 
 def load_scene(name, seed=None):
@@ -114,6 +117,34 @@ def section(before, after):
     return image
 
 
+def track_profile(a, width):
+    """Side-on section through both belts, with a shared absolute height scale."""
+    image = Image.new('RGB',(width,120),BG)
+    draw = ImageDraw.Draw(image)
+    x,y,yaw = a.pose
+    u = np.linspace(-.85,.85,width)
+    for k,side in enumerate(SIDES):
+        col = TEAL if k==0 else GOLD
+        px = x+u*np.cos(yaw)-side*np.sin(yaw)
+        py = y+u*np.sin(yaw)+side*np.cos(yaw)
+        h = map_coordinates(a.z,[py/CELL,px/CELL],order=1,mode='nearest')
+        base = 35+60*k
+        draw.line((0,base,width,base),fill='#2a4054')
+        line = np.clip(base-146*h,60*k+3,60*k+57)
+        draw.line(list(zip(range(width),line.tolist())),fill=col,width=2)
+        pts = []
+        for j,q in enumerate(AXLES):
+            body = a.base[2]+a.grade[0]*q+a.grade[1]*side
+            xx = int(width*(q/1.7+.5))
+            yy = int(base-146*(body+a.chassis.offset[k,j]))
+            color = 'white' if a.chassis.forces[k,j]>3 else '#738294'
+            draw.ellipse((xx-4,yy-8,xx+4,yy),fill=color)
+            pts.append((xx,yy-5))
+        draw.line(pts,fill='#98a8bc')
+        draw.text((6,60*k+3),['LEFT','RIGHT'][k],fill=col)
+    return image
+
+
 class Simulator:
     def __init__(self, window, start):
         self.win = window
@@ -121,12 +152,13 @@ class Simulator:
         window.configure(bg=BG)
         self.keys = set()
         self.manual = False
-        self.mode, self.view = 'Change','Camera'
+        self.mode, self.view = 'Overhead','Camera'
         self.outline, self.span = True, 3.0
         self.width = min(610,max(400,(window.winfo_screenwidth()-110)//2))
         self.height = min(390,int(self.width*.66),max(225,window.winfo_screenheight()-445))
         self.row = self.height//2
         self.name = start
+        self.cad_name = 'LANCE CAD' if robot_cad.model() is not None else 'Proxy'
         self.load(start)
         bar = self.panel(window)
         self.label(bar,'LUNARSIM   /   '+('CUDA' if cuda_backend.current() else 'CPU'),GOLD,14)
@@ -141,7 +173,7 @@ class Simulator:
         columns = self.panel(window)
         left, right = self.panel(columns,'left'), self.panel(columns,'left')
         toolbar = self.panel(left)
-        for mode in ['Change','Soil','Before']:
+        for mode in ['Overhead','Chase','Change','Soil','Before']:
             self.button(toolbar,mode,lambda m=mode:self.terrain(m))
         self.button(toolbar,'Zoom +',lambda:self.zoom(.65))
         self.button(toolbar,'−',lambda:self.zoom(1.5))
@@ -151,7 +183,7 @@ class Simulator:
         self.soil.bind('<B1-Motion>',self.select_row)
         self.readout = self.label(left,'',TEAL,11,'top')
         self.section = self.picture(left,120)
-        self.label(left,'Click soil to move section   ·   Gray = initial     Teal = current',MUTED,10,'top')
+        self.hint = self.label(left,'',MUTED,10,'top')
 
         toolbar = self.panel(right)
         for view in ['Camera','LiDAR','Rock detail']:
@@ -162,8 +194,8 @@ class Simulator:
         self.status = self.label(right,'',GOLD,11,'top')
         self.label(right,'Drive with W A S D or arrow keys.   Space pauses.',INK,11,'top')
         self.label(right,'Hold E to dig or Q to dump.   R resets the plan.',INK,11,'top')
-        self.label(right,'Teal = lower soil     Amber = raised soil     White = tracks',MUTED,10,'top')
-        self.label(right,'The outlined cutter faces forward. The soil view follows LANCE.',MUTED,10,'top')
+        self.label(right,'1 overhead     2 chase     3 soil change     F front camera',MUTED,10,'top')
+        self.motion = self.label(right,'',TEAL,11,'top')
         self.info = self.label(window,'',INK,11,'top')
         window.bind('<KeyPress>',self.keydown)
         window.bind('<KeyRelease>',lambda e:self.keys.discard(e.keysym.lower()))
@@ -202,6 +234,7 @@ class Simulator:
         self.name = name
         self.frame = self.index = 0
         self.angle = np.pi
+        self.span = 3.0
         self.manual = self.paused = self.blocked = False
         self.keys.clear()
         self.view = 'Rock detail' if name=='Rocks' else 'Camera'
@@ -225,6 +258,8 @@ class Simulator:
         k = event.keysym.lower()
         if k in self.keys: return
         if k=='space': self.pause()
+        elif k in ('1','2','3'): self.terrain({'1':'Overhead','2':'Chase','3':'Change'}[k])
+        elif k=='f': self.set_view('Camera')
         elif k=='r': self.load(self.name,self.a.seed)
         elif k in ('w','a','s','d','up','down','left','right','q','e'):
             self.drive()
@@ -232,9 +267,10 @@ class Simulator:
 
     def terrain(self,m):
         self.mode,self.dirty = m,True
+        if m in ("Overhead","Chase"): self.span = max(1.95,self.span)
 
     def zoom(self,f):
-        self.span = np.clip(self.span*f,.65,6.88)
+        self.span = np.clip(self.span*f,1.95 if self.mode in ('Overhead','Chase') else .65,6.88)
         self.dirty = True
 
     def toggle(self):
@@ -266,12 +302,25 @@ class Simulator:
     def render(self,previous):
         a = self.a
         w,h = self.width,self.height
-        half = np.array([1,h/w])*self.span/2
-        center = np.clip(a.pose[:2],half,[6.88,5]-half)
-        im,initial,z,delta = ground(a,self.mode,center,self.span,self.row,self.outline,w,h)
-        self.put(self.soil,im)
-        self.put(self.section,section(initial,z))
-        self.readout.config(text=f'{self.mode}  ·  {self.span:.2f} m across     Low {delta.min()*1000:.0f} mm     High +{delta.max()*1000:.0f} mm')
+        if self.mode in ('Overhead','Chase'):
+            width = w if self.paused else (400 if cuda_backend.current() else 300)
+            height = round(width*h/w)
+            frame = observe(a,width,height,self.mode=='Chase',self.span,preview=not self.paused)
+            im = Image.fromarray(frame['rgb']).resize((w,h),Image.Resampling.BILINEAR)
+            self.put(self.soil,im)
+            self.put(self.section,track_profile(a,w))
+            self.readout.config(text=f'{self.mode}  ·  {self.cad_name}  ·  {a.chassis.speed:+.2f} m/s  ·  Height {a.base[2]*100:+.1f} cm')
+            self.hint.config(text='Rear to front   ·   White = loaded     Gray = unloaded')
+        else:
+            half = np.array([1,h/w])*self.span/2
+            center = np.clip(a.pose[:2],half,[6.88,5]-half)
+            im,initial,z,delta = ground(a,self.mode,center,self.span,self.row,self.outline,w,h)
+            self.put(self.soil,im)
+            self.put(self.section,section(initial,z))
+            self.readout.config(text=f'{self.mode}  ·  {self.span:.2f} m across     Low {delta.min()*1000:.0f} mm     High {delta.max()*1000:+.0f} mm')
+            self.hint.config(text='Drag the section line   ·   Gray = initial     Teal = current')
+        pitch,roll = np.degrees(np.arctan(a.grade))
+        self.motion.config(text=f'Nose {pitch:+.1f}°     Roll {roll:+.1f}°     Vertical {a.chassis.vertical_accel:+.2f} m/s²')
         if self.view=='Rock detail':
             img = Image.fromarray(inspect_rock(a,self.index,self.angle,w,h))
             style,parts = a.rocks[self.index]
@@ -331,7 +380,7 @@ class Simulator:
 
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--scene',choices=PLANS,default='Dig')
+    parser.add_argument('--scene',choices=PLANS,default='Cross')
     parser.add_argument('--cpu',action='store_true')
     args = parser.parse_args()
     cuda_backend.configure(args.cpu)
@@ -339,5 +388,12 @@ if __name__=='__main__':
         window = tk.Tk()
     except tk.TclError as exc:
         raise SystemExit(f'Open a terminal on the graphical desktop to run LunarSim. {exc}')
+    window.title('LunarSim')
+    window.configure(bg=BG)
+    loading=tk.Label(window,text="Preparing the arena and LANCE model…",font=('Sans',14),
+                     bg=BG,fg=TEAL,padx=42,pady=36)
+    loading.pack()
+    window.update()
     Simulator(window,args.scene)
+    loading.destroy()
     window.mainloop()

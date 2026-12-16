@@ -1,6 +1,7 @@
 """KSC soil columns, rigid obstacles and tracked vehicle."""
 import ctypes as ct
 import cuda_backend
+from chassis import AXLES, Chassis
 from geology import weather, tree
 from pathlib import Path
 import numpy as np
@@ -60,6 +61,7 @@ class Arena:
         self.loose+=.07*np.exp(-((X-1.85)**2+(Y-3.5)**2)/.17)
         self.color=np.clip(1+.045*field(rng,.065)+.04*field(rng,.35)+.06*field(rng,.01),.72,1.3)
         self.craters=np.zeros_like(X,bool)
+        self.trenches=np.zeros_like(X,bool)
         self.tracks=np.zeros_like(X,bool)
         self.fixed=np.zeros_like(X,bool)
         self.rocks=[]
@@ -105,6 +107,16 @@ class Arena:
                 ring=(r<1)&(r>.92)
                 pts=np.c_[X[ring],Y[ring]]
                 self.outlines.append(dict(x=x,y=y,vertices=pts[ConvexHull(pts).vertices].tolist()))
+            elif kind=='trench':
+                # Center, length along axis, lip-to-lip width, depth and yaw.
+                length,width,depth,yaw=args
+                if min(length,width,depth)<=0 or depth>.35:
+                    raise ValueError('invalid trench dimensions')
+                u,v=local(X-x,Y-y,yaw)
+                margin=np.minimum(length/2-abs(u),width/2-abs(v))
+                bank=min(1.15*depth,.45*min(width,length))
+                self.z-=depth*np.clip(margin/bank,0.,1.)
+                self.trenches|=margin>0
             elif kind=='rock':
                 self.rock(rng,x,y,*args)
             else: raise ValueError(kind)
@@ -186,22 +198,21 @@ class Arena:
     def labels(self):
         a=np.ones_like(self.z,np.uint8)
         a[self.craters]=3
+        a[self.trenches]=4
         a[self.tracks]=6
         a[self.z-self.initial<-.03]=4
         a[self.z-self.initial>.03]=5
         return a
 
-    def attitude(self):
-        x,y,a=self.pose
-        u,v=np.meshgrid(np.linspace(-.34,.34,21),[-.36,-.316,-.27,.27,.316,.36])
-        xy=np.c_[u.ravel(),v.ravel()]@rotation(a)[:2,:2].T+[x,y]
-        h=map_coordinates(self.z,xy[:,::-1].T/CELL,order=1,mode='nearest')
-        self.soft=np.clip(map_coordinates(self.loose,xy[:,::-1].T/CELL,order=1).mean()/.15,0,1)
-        A=np.c_[np.ones(len(h)),u.ravel(),v.ravel()]
-        c,dx,dy=np.linalg.lstsq(A,h,rcond=None)[0]
-        self.base=np.array([x,y,c+np.quantile(h-A@[c,dx,dy],.78)])
-        self.R=rotation(a,-np.arctan(dx),np.arctan(dy))
-        self.grade=dx,dy
+    def attitude(self,dt=None):
+        # Explicit calls reset the suspension after a teleport or scene edit.
+        if dt is None:
+            self.chassis=Chassis(self)
+            self.cut_depth=0.
+        else:
+            self.chassis.advance(self,dt)
+        dx,dy=self.grade
+        self.R=rotation(self.pose[2],-np.arctan(dx),np.arctan(dy/np.hypot(1,dx)))
 
     def blocked(self,pose):
         x,y,a=pose
@@ -216,19 +227,21 @@ class Arena:
     def step(self,left,right,cut=0,dump=False,dt=.05):
         # Belt speeds m/s. Midpoint integration, empirical KSC straight/turn efficiency.
         x,y,a=self.pose
-        v=.5*(left+right)*(.987-.05*self.soft)
-        omega=(right-left)/.632*(.72-.62*self.soft)
+        self.cut_depth=cut
+        v,omega=self.chassis.drive(self,left,right,dt)
         new=self.pose+dt*np.array([v*np.cos(a+omega*dt/2),v*np.sin(a+omega*dt/2),omega])
         blocked=self.blocked(new)
-        if blocked: v=omega=0
-        else: self.pose=new
-        self.attitude()
+        if blocked:
+            self.chassis.accel-=v/dt
+            self.chassis.speed=self.chassis.turn=v=omega=0.
+        else:
+            self.pose=new
+        self.attitude(dt)
         x,y,a=self.pose
         i,j=round(x/CELL),round(y/CELL)
         s=np.s_[max(0,j-108):j+109,max(0,i-108):i+109]
         if cuda_backend.current():
             cuda_backend.current().soil(self,s,left,right,v,omega,cut,dump,dt)
-            self.attitude()
             return bool(blocked)
         u,w=local(X[s]-x,Y[s]-y,a)
         z,L,lock=self.z[s],self.loose[s],self.fixed[s]
@@ -257,10 +270,11 @@ class Arena:
             if not m.any(): continue
             # Track shoes: periodic raised cleats moving with the belt.
             cleat=((u[m]+self.travel[k])%.061<.016)
-            relief=z[m]-plane[m]+.006*cleat
+            relief=z[m]-plane[m]-np.interp(u[m],AXLES,self.chassis.offset[k])+.006*cleat
             # Integrate nonlinear pressure over contacting shoes to support half the weight.
             ksoil=5200/(.003+.020*np.minimum(L[m]/.11,1))**1.15
-            load=(61+self.hopper)*9.81/2
+            load=self.chassis.forces[k].sum()
+            if load<1: continue
             lo,hi=-relief.max(),.08-relief.min()
             for _ in range(15):
                 mid=(lo+hi)/2
@@ -312,7 +326,6 @@ class Arena:
             deposit(np.exp(-((u+.61)/.066)**2-(w/.19)**6),kg)
             self.hopper-=kg
         relax(z,L,lock,4)
-        self.attitude()
         return bool(blocked)
 
 

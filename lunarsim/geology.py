@@ -62,7 +62,10 @@ def tree(rocks):
             normals /= np.maximum(np.linalg.norm(normals,axis=1,keepdims=True),1e-14)
             chunks.append(np.c_[a, b-a, c-a, np.full(len(f), 100+i),
                                 normals[f].reshape(len(f),9)])
-    tris = np.vstack(chunks)
+    return triangle_tree(np.vstack(chunks))
+
+
+def triangle_tree(tris):
     a = tris[:,:3]
     b, c = a+tris[:,3:6], a+tris[:,6:9]
     lo = np.minimum(np.minimum(a,b),c)

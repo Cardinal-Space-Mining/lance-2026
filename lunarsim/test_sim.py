@@ -83,6 +83,46 @@ class SurfaceTest(unittest.TestCase):
         self.assertLess(a.z.min(),b.z.min())
         self.assertGreater(a.z.max(),.002)
 
+    def test_trench_crossing(self):
+        # Median band is wide enough to support both belts on the bottom.
+        a=Arena(11,0,[['trench',2.35,3.65,1.9,1.1,.12,np.pi/2]])
+        motion=[]
+        for _ in range(230):
+            a.step(.32,.32)
+            motion.append([a.pose[0],a.base[2],a.grade[0],a.chassis.speed,a.chassis.vertical_accel])
+        x,z,pitch,speed,accel=np.array(motion).T
+        self.assertLess(z.min(),-.105)
+        self.assertLess(pitch.min(),-.12)
+        self.assertGreater(pitch.max(),.12)
+        self.assertGreater(abs(accel).max(),.2)
+        self.assertLess(speed[(x>2.5)&(x<3)].min(),.20)
+        self.assertGreater(x[-1],3.35)
+        self.assertLess(abs(z[-1]),.025)
+        self.assertGreater(speed[-1],.25)
+        self.assertAlmostEqual(a.mass(),a.original_mass,places=7)
+
+    def test_bridge_and_one_sided_contact(self):
+        a=Arena(8,0,[['trench',1.,3.65,1.7,.26,.10,np.pi/2]])
+        self.assertLess(abs(a.base[2]),.025)
+        self.assertTrue((a.chassis.forces[:,3]==0).all())
+        b=Arena(8,0,[['trench',1.,3.966,1.3,.36,.09,0]])
+        self.assertLess(b.grade[1],-.10)
+        self.assertLess(b.base[2],-.03)
+        self.assertGreater(b.base[2],-.07)
+
+    def test_observers_and_sensor_pose(self):
+        from observer import observe
+        a=Arena(5,0,[['trench',1.,3.966,1.3,.36,.09,0]])
+        for follow in [False,True]:
+            view=observe(a,160,100,follow)
+            self.assertGreater((view['semantic']==8).sum(),150)
+            self.assertLessEqual(view['semantic'].max(),8)
+            preview=observe(a,160,100,follow,preview=True)
+            self.assertGreater(np.mean(view['semantic']==preview['semantic']),.995)
+        front=camera(Scene(a),intrinsics(81,51,90),81,51,None,True)
+        self.assertAlmostEqual(front['T_world_camera'][2,3],(a.base+a.R@[.575,0,.69])[2])
+        self.assertGreater(abs(front['T_world_camera'][2,0]),.08)
+
     def test_relaxation(self):
         z=np.zeros((51,51))
         z[21:30,21:30]=.15
