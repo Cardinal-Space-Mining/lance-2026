@@ -96,7 +96,12 @@ From then on the workspace's own scripts use it:
   ([`project/link_dds.sh`](../../project/link_dds.sh)). `container` gives
   the container a new address on every start, so the entry adds a fixed
   second one, `192.168.64.250` (`PHOENIX_CONTAINER_DDS_ADDRESS`), and DDS
-  uses only that one at both ends.
+  uses only that one at both ends. The container also has a new MAC address
+  every start, so the entry announces the fixed address (gratuitous ARP):
+  otherwise the mac keeps sending to the last container's MAC for up to
+  20 min. Neither end ever stops pinging the other (`PruneDelay="inf"`;
+  Cyclone's default gives up after 30 s), so a native node started while
+  the container wasn't reachable yet still finds it.
 - `run` starts the container again when it ends on its own (the driver
   exited or crashed, or its VM died), and the CAN server too; the mac's
   native nodes find the new container at the same DDS address, about 5 s
@@ -129,6 +134,17 @@ On the M2 mac mini (macOS 26.2, `container` 1.7.1, kernel 6.18.56 + CAN):
   with nothing restarted. Each bridge keeps its CAN interface up meanwhile,
   drops what's sent to it, and repeats slcand's setup (bitrate, open) once
   reconnected, since a replugged CANable comes back closed.
+- On the robot mac (2026-12-15) with a Kraken X44 (ID 0, 24 V) and an X60
+  (ID 1, 12 V) on canable_A, canable_B listening on the same bus: both spin
+  together from native ROS (19.2 and 19.3 rps at 20 rps). Unplugging
+  canable_A's USB, both motors come back by themselves once it's replugged.
+  Pulling its CAN wires while sending leaves the CANable bus-off, neither
+  sending nor receiving, until its channel is closed and opened again; the
+  bridge does that once a second while the adapter is quiet and frames are
+  sent to it, and both motors were back within seconds of the wires.
+- Native nodes started 16 s after `run` (the container still coming up), or
+  running across a container restart, get the driver's topics within a
+  second of the driver being up.
 - With the fake CANable and native ROS on the mac: killing the driver in the
   container, or the container's VM, the info topics are back on the mac
   ~5 s later (a new container, a new assigned address, the same DDS
