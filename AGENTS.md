@@ -28,6 +28,7 @@ through ROS discovery.
 | `launch-utils/` | `launch_utils` | JSON preset launch framework. *Submodule* |
 | `csm-utils/`, `csm-metrics/` | `csm_utils`, `csm_metrics` | Shared helpers, process/profiling metrics. *Submodules* |
 | `orca/` | — | Orca, the web app that runs the robot from a laptop (launch, deploy, logs, config editing) over SSH. *Submodule*, not a ROS package (`COLCON_IGNORE`); its team files are in `project/orca/`. See its README |
+| `luna-sim/` | — | LunaSIM, a standalone GPU simulator of the Lunabotics arena: deformable regolith, LiDAR and camera output, interactive driving. *Submodule* ([LunaSIM](https://github.com/Cardinal-Space-Mining/LunaSIM)), not a ROS package. See its README |
 | `csm-sim/` | `csm_sim` | Gazebo sim. **Separate GitLab repo, gitignored here** (`git clone https://gitlab.com/csm2.0/csm-sim` into `src/`) |
 | `project/` | — | Non-package files: install docs (`doc/`), `cyclonedds.xml`, Foxglove layout, training curriculum (`training/`), Orca's machine inventory and launch scenarios (`orca/`) |
 | `build.sh`, `run.sh`, `sync.sh` | — | Build, launch, and rsync-deploy scripts |
