@@ -116,6 +116,39 @@ class SurfaceTest(unittest.TestCase):
             relax(z,loose,np.array([[False,False,True]]),6)
             self.assertAlmostEqual(z[0,0],.012-min(layer,.0028),delta=.00015)
 
+    def test_pivot_sinks_and_builds_ridges(self):
+        from arena import local,X,Y
+        a=Arena(11,0,[])
+        for _ in range(100): a.step(-.22,.22)
+        self.assertLess(a.base[2],-.015)
+        self.assertGreater(a.z.max(),.025)
+        self.assertGreater(a.z.clip(0).sum()*CELL**2,.004)
+        x,y,yaw=a.pose
+        u,v=local(X-x,Y-y,yaw)
+        gap=a.z-a.base[2]-a.grade[0]*u-a.grade[1]*v
+        belt=a.belts(u,v)
+        self.assertLessEqual(np.max(gap[belt]-.038*np.maximum(0,abs(u[belt])-.165)),.002001)
+        self.assertAlmostEqual(a.mass(),a.original_mass,places=7)
+
+    def test_full_hopper_builds_forward_berm(self):
+        a=Arena(11,0,[])
+        a.hopper=37.65
+        initial=a.mass()
+        for _ in range(60): a.step(0,0,.09)
+        self.assertAlmostEqual(a.hopper,37.7)
+        self.assertGreater(a.z[340:390,170:200].max(),.05)
+        self.assertGreater(np.std(a.z[356:375,155]),.001)
+        self.assertAlmostEqual(a.mass(),initial,places=7)
+
+    def test_loaded_idle_settles(self):
+        a=Arena(4,0,[])
+        a.hopper=37.7
+        for _ in range(30): a.step(0,0)
+        prior=a.base[2]
+        for _ in range(20): a.step(0,0)
+        self.assertGreater(a.base[2],-.025)
+        self.assertAlmostEqual(a.base[2],prior,delta=.001)
+
     def test_trench_crossing(self):
         # Median band is wide enough to support both belts on the bottom.
         a=Arena(11,0,[['trench',2.35,3.65,1.9,1.1,.12,np.pi/2]])
@@ -130,6 +163,7 @@ class SurfaceTest(unittest.TestCase):
         self.assertGreater(abs(accel).max(),.2)
         self.assertLess(speed[(x>2.5)&(x<3)].min(),.20)
         self.assertGreater(x[-1],3.35)
+        self.assertGreater((a.z-a.initial).clip(0).sum()*CELL**2,.010)
         self.assertLess(abs(z[-1]),.025)
         self.assertGreater(speed[-1],.25)
         self.assertAlmostEqual(a.mass(),a.original_mass,places=7)

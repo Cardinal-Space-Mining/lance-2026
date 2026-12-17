@@ -168,6 +168,9 @@ class Chassis:
         # A short longitudinal lever for the hopper and load transfer from acceleration.
         external = np.array([-mass*G, .10*a.hopper*G-.22*mass*self.accel,
                              .22*mass*self.speed*self.turn])
+        # Balance the static payload and its rearward moment. Otherwise the
+        # same suspension deflection is plowed away again on every idle tick.
+        preload=mass*G/U.size-.10*a.hopper*G*ARMS[1]/np.sum(U**2)
         previous_rate = self.rate[0]
         loads = np.zeros(U.size)
         cells,arms,floor=body_contacts(a,self.q)
@@ -176,7 +179,7 @@ class Chassis:
         reaction=np.zeros(3)
         for j in range(n):
             gap = start+delta*((j+1)/n) - self.q@ARMS
-            compression = 61*G/(U.size*stiffness)+gap
+            compression = preload/stiffness+gap
             normal = stiffness*compression+damping*(delta/dt-self.rate@ARMS)
             # Progressive bump stops, with no tensile reaction across an open gap.
             normal += 14000*np.maximum(0., gap-.014)

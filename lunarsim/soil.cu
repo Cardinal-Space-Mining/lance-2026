@@ -69,7 +69,7 @@ struct Step
 {
     double x, y, c, s, base, dx, dy, velocity, omega, left, right, travelL,
         travelR, dt, cut, dump;
-    double load[2], offset[2][7];
+    double load[2], offset[2][7], originX, originY, phase;
     __device__ double u(int i, int w) const
     {
         return c * (.01 * (i % w) - x) + s * (.01 * (i / w) - y);
@@ -190,16 +190,20 @@ extern "C" __global__ void press(SOIL_ARGS)
         double compact = fmin(a[i].loose, depth * fresh * 2.4);
         a[i].loose -= compact;
         a[i].z -= compact * (.035 / .18);
-        double shove = fmin(
-            a[i].loose,
-            depth * p.dt * (3 * fresh + 62 * fabs(p.omega * u)));
+        double shove = fmin(a[i].loose, depth * p.dt * 5 * fresh);
+        double belt = blockIdx.x ? p.right : p.left;
+        double phase = u + travel;
+        bool cleat = phase - .061 * floor(phase / .061) < .016;
+        double slide = .36 * fabs(p.omega * u) + .14 * fabs(slip) +
+                       .035 * fabs(belt) * fresh;
+        double bite = fmin(1.6, pressure / 5200) * (.8 + .4 * cleat);
         double kg = a[i].take(
-            shove + (pressure > 50 ? fmin(fabs(slip) * p.dt * .018, .002) : 0));
+            shove + (pressure > 50 ? fmin(slide * p.dt * bite, .006) : 0));
         for (int sign = -1; sign <= 1; sign += 2)
         {
             double share = .5 + sign * .46 * tanh(p.omega * u * 14);
             double x = u - slip * p.dt,
-                   y = side * .316 + sign * (.055 + fabs(offset) * .45);
+                   y = side * .316 + sign * (.064 + fabs(offset) * .90);
             int ix = __double2int_rn(100 * (p.x + x * p.c - y * p.s));
             int iy = __double2int_rn(100 * (p.y + x * p.s + y * p.c));
             int dest = iy * w + ix;
@@ -227,11 +231,19 @@ extern "C" __global__ void excavate(SOIL_ARGS)
     for (int i = t; i < w * h; i += 256)
     {
         double u = p.u(i, w), v = p.v(i, w), d = 0;
-        if (!fixed[i] && p.cut > 0 && fabs(u - .55) < .13 && fabs(v) < .13)
+        if (!fixed[i] && p.cut > 0 && fabs(u - .55) < .13 && fabs(v) < .139)
         {
-            double tool = p.base + p.dx * u + p.dy * v - p.cut + .13 -
-                          sqrt(fmax(0., .0169 - (u - .55) * (u - .55)));
-            d = fmax(0., a[i].z - tool);
+            double x = p.originX + .01 * (i % w), y = p.originY + .01 * (i / w);
+            double ripple =
+                sin(71 * x + 47 * y + p.phase) * cos(39 * x - 83 * y);
+            double tooth = sin(189 * v + 37 * x + p.phase);
+            if (fabs(v) < .13 + .009 * ripple)
+            {
+                double tool = p.base + p.dx * u + p.dy * v - p.cut + .13 -
+                              sqrt(fmax(0., .0169 - (u - .55) * (u - .55)));
+                d = fmax(0., a[i].z - tool + .009 * ripple + .004 * tooth) *
+                    (.80 + .20 * ripple);
+            }
         }
         heaps[i] = d;
         sum += d;
@@ -250,9 +262,15 @@ extern "C" __global__ void excavate(SOIL_ARGS)
     __syncthreads();
     double caught = fmin(.90 * dug, fmax(0., 37.7 - held));
     held += caught;
-    for (int pass = 0; pass < 2; pass++)
+    // Overflow goes beyond the cutter. If the wall blocks the entire
+    // fan, spill by the cutter shoulders instead. Dump from the rear last.
+    double overflow = fmax(0., .90 * dug - caught);
+    for (int pass = 0; pass < 3; pass++)
     {
-        double kg = pass ? (p.dump ? fmin(held, 7 * p.dt) : 0) : dug - caught;
+        double kg = pass == 0
+                        ? overflow
+                        : (pass == 1 ? .10 * dug + overflow
+                                     : (p.dump ? fmin(held, 7 * p.dt) : 0));
         if (kg <= 0)
         {
             continue;
@@ -261,15 +279,20 @@ extern "C" __global__ void excavate(SOIL_ARGS)
         for (int i = t; i < w * h; i += 256)
         {
             double u = p.u(i, w), v = p.v(i, w);
-            double x = pass ? (u + .61) / .066 : (u - .45) / .045;
-            double y = pass ? v / .19 : v / .095;
+            double x = pass == 2 ? (u + .61) / .066 : (u - .45) / .045;
+            double y = pass == 2 ? v / .19 : v / .095;
             double edge = (fabs(v) - .154) / .026;
             double q = 0;
-            if (!fixed[i] && fabs(x) < 9 && fabs(v) < .5)
+            if (!fixed[i] && pass == 0 && u > .685 && fabs(v) < .5)
             {
-                q = pass ? exp(-x * x - y * y * y * y * y * y)
-                         : exp(-x * x) *
-                               (.7 * exp(-y * y) + .5 * exp(-edge * edge));
+                double along = (u - .785) / .058, across = v / .145;
+                q = exp(-along * along - across * across * across * across);
+            }
+            else if (!fixed[i] && pass != 0 && fabs(x) < 9 && fabs(v) < .5)
+            {
+                q = pass == 2 ? exp(-x * x - y * y * y * y * y * y)
+                              : exp(-x * x) *
+                                    (.7 * exp(-y * y) + .5 * exp(-edge * edge));
             }
             heaps[i] = q;
             weight += q;
@@ -284,15 +307,16 @@ extern "C" __global__ void excavate(SOIL_ARGS)
                     a[i].add(kg * heaps[i] / (.145 * total));
                 }
             }
-            if (pass)
+            if (pass == 0)
+            {
+                overflow = 0;
+            }
+            if (pass == 2)
             {
                 held -= kg;
             }
         }
-        else if (!pass)
-        {
-            held += kg;
-        }
+
         __syncthreads();
     }
     if (!t)

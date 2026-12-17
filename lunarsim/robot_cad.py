@@ -117,7 +117,10 @@ def attach(scene):
     # the joint stops, with the raised position used for driving.
     angle = pivot[4] + np.clip((a.cut_depth+.0154)/.94,0.,.175) if a.cut_depth else pivot[4]
     R = a.R @ rotation(0,angle)
-    transforms = np.vstack([[n,t,0],a.base,a.R.T,a.base+a.R@pivot[:3],R.T,colors])
+    # LANCE CAD's lowest cleat is 6.36 mm below its link origin. The
+    # physics datum is the belt contact plane with 2 mm of shoe compliance.
+    origin = a.base + a.R[:,2]*.00836
+    transforms = np.vstack([[n,t,0],origin,a.R.T,origin+a.R@pivot[:3],R.T,colors])
     scene.cad = nodes,tris,transforms
     return True
 

@@ -184,7 +184,8 @@ class CUDA:
         a.travel += np.array([left,right])*dt
         params = np.array([x-s[1].start*.01,y-s[0].start*.01,np.cos(yaw),np.sin(yaw),
                            a.base[2],*a.grade,v,omega,left,right,*a.travel,dt,cut,dump,
-                           *a.chassis.forces.sum(axis=1),*a.chassis.offset.ravel()],float)
+                           *a.chassis.forces.sum(axis=1),*a.chassis.offset.ravel(),
+                           s[1].start*.01,s[0].start*.01,a.seed%997],float)
         fields = (a.z,a.loose,a.peak,a.tracks)
         state = np.stack([field[s] for field in fields],axis=-1)
         h,w = state.shape[:2]
@@ -199,6 +200,9 @@ class CUDA:
         self.launch('scatter_soil',blocks,*args)
         if cut or dump:
             self.launch('excavate',1,*args,threads=256)
+        mask=a.slump_mask(s,cut)
+        if mask is not None:
+            self.upload('fixed',mask)
         for sweep in range(6):
             for phase in range(8):
                 self.launch('avalanche',blocks,*base,I(7-phase if sweep%2 else phase))

@@ -1,11 +1,11 @@
 """KSC soil columns, rigid obstacles and tracked vehicle."""
 import ctypes as ct
 import cuda_backend
-from chassis import AXLES, Chassis
+from chassis import AXLES, Chassis, underside
 from geology import weather, tree
 from pathlib import Path
 import numpy as np
-from scipy.ndimage import zoom, map_coordinates
+from scipy.ndimage import zoom, map_coordinates, gaussian_filter
 from scipy.spatial import ConvexHull
 from scipy.spatial.distance import pdist
 from scipy.spatial.transform import Rotation
@@ -238,10 +238,85 @@ class Arena:
     def blocked(self,pose):
         return bool(self.collision(pose))
 
+    @staticmethod
+    def belts(u,v):
+        return (abs(abs(v)-.316)<.060)&(u>-.448)&(u<.465)
+
+    def slump_mask(self,patch,cut):
+        # Keep avalanching soil out of occupied space. Only seal columns
+        # near the surface, so a hanging track can still bridge a flowing bank.
+        if abs(self.chassis.speed)+abs(self.chassis.turn)>.001:
+            return None
+        x,y,yaw=self.pose
+        u,v=local(X[patch]-x,Y[patch]-y,yaw)
+        close=self.base[2]+self.grade[0]*u+self.grade[1]*v-self.z[patch]<.035
+        occupied=self.belts(u,v)
+        if not cut:
+            occupied|=(abs(u-.515)<.075)&(abs(v)<.15)
+        return self.fixed[patch]|(close&occupied)
+
+    def clear_soil(self,cut):
+        """Resolve residual overlap after the last slump, including rigid belt ends."""
+        x,y,yaw=self.pose
+        i,j=round(x/CELL),round(y/CELL)
+        patch=np.s_[max(0,j-84):j+85,max(0,i-84):i+85]
+        u,v=local(X[patch]-x,Y[patch]-y,yaw)
+        z,L,peak=self.z[patch],self.loose[patch],self.peak[patch]
+        fixed=self.fixed[patch]
+        plane=self.base[2]+self.grade[0]*u+self.grade[1]*v
+        # The joint cannot jump to commanded depth through uncut soil. Let
+        # the rate-limited cutter open space before lowering the assembly.
+        if cut:
+            teeth=(abs(u-.515)<.105)&(abs(v)<.15)&~fixed
+            available=plane[teeth]+4.6*(u[teeth]-.515)**2-z[teeth]
+            self.cut_depth=float(np.clip(available.min(initial=cut),0,cut))
+        limit=underside(u,v,self.cut_depth)
+        if self.cut_depth:
+            teeth=(abs(u-.515)<.105)&(abs(v)<.15)
+            limit[teeth]=np.minimum(limit[teeth],4.6*(u[teeth]-.515)**2-self.cut_depth)
+        # Include the curved return ends beyond the pressure footprints. Keep
+        # a small compliance allowance at the shoes to avoid shaving a new
+        # layer off on every static suspension update.
+        belt=self.belts(u,v)
+        end=np.maximum(0,abs(u[belt])-.165)
+        limit[belt]=np.minimum(limit[belt],.002+.038*end)
+        overlap=np.where(fixed,0.,z-plane-limit)
+        # Deep banks lift the chassis before shallow intrusions yield.
+        lift=max(0.,(overlap-np.minimum(L,.04)).max()-.028)
+        if lift:
+            self.chassis.q[0]+=lift
+            self.base[2]+=lift
+            self.chassis.rate[0]=max(0.,self.chassis.rate[0])
+        depth=np.clip(overlap-lift,0.,np.maximum(0.,z-FLOOR))
+        if not depth.any(): return
+        # Spread displaced soil into nearby open columns. A normalized filter
+        # conserves mass even when the receiving band meets a rock or wall.
+        loose=np.minimum(depth,L)
+        fill=loose+(depth-loose)/RATIO
+        open_soil=(~fixed)&~belt&(overlap-lift<-.035)
+        if not open_soil.any(): return
+        heap=gaussian_filter(fill,6,mode='constant')*open_soil
+        if not heap.any():
+            heap=open_soil.astype(float)
+        heap*=fill.sum()/heap.sum()
+        # An adjacent plate may have limited headroom. Send any excess
+        # beyond the footprint instead of reintroducing an intersection.
+        excess=np.maximum(0.,heap+overlap-lift)
+        excess[~open_soil]=0.
+        if excess.any():
+            outside=(~fixed)&np.isinf(limit)
+            if outside.any():
+                spread=gaussian_filter(excess,10,mode='constant')*outside
+                if not spread.any(): spread=outside.astype(float)
+                heap+=spread*(excess.sum()/spread.sum())-excess
+        z+=heap-depth
+        L+=heap-loose
+        peak[(depth>.001)|(heap>.0005)]=0
+
     def step(self,left,right,cut=0,dump=False,dt=.05):
         # Belt speeds m/s. Midpoint integration, empirical KSC straight/turn efficiency.
         x,y,a=self.pose
-        self.cut_depth=cut
+        self.cut_depth=min(cut,self.cut_depth+.01)
         v,omega=self.chassis.drive(self,left,right,dt)
         new=self.pose+dt*np.array([v*np.cos(a+omega*dt/2),v*np.sin(a+omega*dt/2),omega])
         self.contact=self.collision(new)
@@ -269,7 +344,9 @@ class Arena:
         s=np.s_[max(0,j-108):j+109,max(0,i-108):i+109]
         if cuda_backend.current():
             cuda_backend.current().soil(self,s,left,right,v,omega,cut,dump,dt)
+            self.clear_soil(cut)
             return bool(blocked)
+        settled=self.slump_mask(s,cut)
         u,w=local(X[s]-x,Y[s]-y,a)
         z,L,lock=self.z[s],self.loose[s],self.fixed[s]
         dx,dy=self.grade
@@ -319,13 +396,17 @@ class Arena:
             L[m]-=compact
             z[m]-=compact*(1-RATIO)
             self.tracks[s][m]|=contact
-            shove=np.minimum(L[m],np.maximum(0,mid+relief)*dt*(3*fresh+62*shear))
-            scour=contact*min(abs(slip)*dt*.018,.002)
+            # A sliding grouser can break compact soil too. Scale by sliding
+            # distance and local load so unsupported belt spans cannot excavate.
+            shove=np.minimum(L[m],np.maximum(0,mid+relief)*fresh*dt*5)
+            slide=.36*shear+.14*abs(slip)+.035*abs(belt)*fresh
+            bite=np.minimum(1.6,pressure/5200)*(.8+.4*cleat)
+            scour=contact*np.minimum(slide*dt*bite,.006)
             kg=remove(m,shove+scour)
             # Scatter locally toward shoe edges, biased by transverse skid.
             for sign in [-1,1]:
                 share=.5+sign*.46*np.tanh(omega*u[m]*14)
-                dest=(np.c_[u[m]-slip*dt,side*.316+sign*(.055+abs(offset[m])*.45)]
+                dest=(np.c_[u[m]-slip*dt,side*.316+sign*(.064+abs(offset[m])*.90)]
                       @rotation(a)[:2,:2].T+[x,y])
                 yy,xx=np.round(dest[:,::-1]/CELL).astype(int).T
                 ok=~self.fixed[yy,xx]
@@ -337,22 +418,36 @@ class Arena:
                 np.add.at(self.z,(yy,xx),dh)
                 np.add.at(self.loose,(yy,xx),dh)
         if cut>0:
-            m=(abs(u-.55)<.13)&(abs(w)<.13)&~lock
+            # Seeded world-space clods survive repeated passes and camera changes.
+            phase=self.seed%997
+            ripple=np.sin(71*X[s]+47*Y[s]+phase)*np.cos(39*X[s]-83*Y[s])
+            m=(abs(u-.55)<.13)&(abs(w)<.13+.009*ripple)&~lock
             tool=plane[m]-cut+.13-np.sqrt(np.maximum(0,.13**2-(u[m]-.55)**2))
-            depth=np.maximum(0,z[m]-tool)
+            tooth=np.sin(189*w[m]+37*X[s][m]+phase)
+            depth=np.maximum(0,z[m]-tool+.009*ripple[m]+.004*tooth)
+            depth*=.80+.20*ripple[m]
             depth*=min(1,.004*dt/(depth.sum()*AREA+1e-15))
             kg=remove(m,depth).sum()
             caught=min(kg*.90,max(0,1450*.026-self.hopper))
             self.hopper+=caught
-            if kg>caught:
+            overflow=max(0.,.90*kg-caught)
+            if overflow:
+                # Eject beyond the digging envelope. Truncate and renormalize
+                # near an obstacle or the arena wall.
+                fan=np.exp(-((u-.785)/.058)**2-(w/.145)**4)*(u>.685)
+                if not (fan*(~lock)).any():
+                    fan=np.exp(-((u-.55)/.09)**2-((abs(w)-.19)/.05)**2)
+                deposit(fan,overflow)
+            if kg>0:
                 spill=np.exp(-((u-.45)/.045)**2)*(
                     .7*np.exp(-(w/.095)**2)+.5*np.exp(-((abs(w)-.154)/.026)**2))
-                deposit(spill,kg-caught)
+                deposit(spill,.10*kg)
         if dump and self.hopper:
             kg=min(self.hopper,7*dt)
             deposit(np.exp(-((u+.61)/.066)**2-(w/.19)**6),kg)
             self.hopper-=kg
-        relax(z,L,lock,6)
+        relax(z,L,lock if settled is None else settled,6)
+        self.clear_soil(cut)
         return bool(blocked)
 
 
