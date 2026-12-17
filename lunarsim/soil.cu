@@ -69,7 +69,7 @@ struct Step
 {
     double x, y, c, s, base, dx, dy, velocity, omega, left, right, travelL,
         travelR, dt, cut, dump;
-    double load[2], offset[2][7], originX, originY, phase;
+    double load[2], offset[2][7], originX, originY, phase, trackMobility;
     __device__ double u(int i, int w) const
     {
         return c * (.01 * (i % w) - x) + s * (.01 * (i / w) - y);
@@ -197,8 +197,8 @@ extern "C" __global__ void press(SOIL_ARGS)
         double slide = .36 * fabs(p.omega * u) + .14 * fabs(slip) +
                        .035 * fabs(belt) * fresh;
         double bite = fmin(1.6, pressure / 5200) * (.8 + .4 * cleat);
-        double kg = a[i].take(
-            shove + (pressure > 50 ? fmin(slide * p.dt * bite, .006) : 0));
+        double scour = pressure > 50 ? fmin(slide * p.dt * bite, .006) : 0;
+        double kg = a[i].take(p.trackMobility * (shove + scour));
         for (int sign = -1; sign <= 1; sign += 2)
         {
             double share = .5 + sign * .46 * tanh(p.omega * u * 14);

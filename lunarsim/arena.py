@@ -50,6 +50,8 @@ class Geometry:
 
 
 class Arena:
+    track_mobility = .85  # Fraction of the material entrained by a loaded shoe.
+
     def __init__(self,seed=7,roughness=1,features=None):
         rng=np.random.default_rng(seed)
         self.seed=seed
@@ -402,7 +404,7 @@ class Arena:
             slide=.36*shear+.14*abs(slip)+.035*abs(belt)*fresh
             bite=np.minimum(1.6,pressure/5200)*(.8+.4*cleat)
             scour=contact*np.minimum(slide*dt*bite,.006)
-            kg=remove(m,shove+scour)
+            kg=remove(m,self.track_mobility*(shove+scour))
             # Scatter locally toward shoe edges, biased by transverse skid.
             for sign in [-1,1]:
                 share=.5+sign*.46*np.tanh(omega*u[m]*14)

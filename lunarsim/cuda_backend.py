@@ -185,7 +185,7 @@ class CUDA:
         params = np.array([x-s[1].start*.01,y-s[0].start*.01,np.cos(yaw),np.sin(yaw),
                            a.base[2],*a.grade,v,omega,left,right,*a.travel,dt,cut,dump,
                            *a.chassis.forces.sum(axis=1),*a.chassis.offset.ravel(),
-                           s[1].start*.01,s[0].start*.01,a.seed%997],float)
+                           s[1].start*.01,s[0].start*.01,a.seed%997,a.track_mobility],float)
         fields = (a.z,a.loose,a.peak,a.tracks)
         state = np.stack([field[s] for field in fields],axis=-1)
         h,w = state.shape[:2]
