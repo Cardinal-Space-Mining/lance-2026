@@ -497,8 +497,8 @@ class Simulator:
             if self.expanded:
                 draw=ImageDraw.Draw(im)
                 state='Paused' if self.paused else ('Manual' if self.manual else self.name)
-                draw.rectangle((10,10,440,37),fill=BG)
-                draw.text((20,16),f'{state}   {a.chassis.speed:+.2f} m/s   {mode}   G follow   Esc exit',fill=TEAL)
+                draw.rectangle((10,10,520,37),fill=BG)
+                draw.text((20,16),f'{state}   {a.chassis.speed:+.2f} m/s   Hull {a.chassis.body_load:.0f} N   {mode}   G follow   Esc exit',fill=TEAL)
                 self.put(self.full,im)
                 return
             self.put(self.soil,im)
@@ -514,7 +514,7 @@ class Simulator:
             self.readout.config(text=f'{self.mode}  ·  {self.span:.2f} m across     Low {delta.min()*1000:.0f} mm     High {delta.max()*1000:+.0f} mm')
             self.hint.config(text='Drag the section line   ·   Gray = initial     Teal = current')
         pitch,roll = np.degrees(np.arctan(a.grade))
-        self.motion.config(text=f'Nose {pitch:+.1f}°     Roll {roll:+.1f}°     Vertical {a.chassis.vertical_accel:+.2f} m/s²')
+        self.motion.config(text=f'Hull {a.chassis.body_load:.0f} N   ·   Nose {pitch:+.1f}°     Roll {roll:+.1f}°   Z {a.chassis.vertical_accel:+.1f} m/s²')
         if self.paused and self.refine: return
         w,h=self.sidebar,round(self.sidebar*.55)
         if self.view=='Rock detail':

@@ -69,7 +69,7 @@ def simulate(args):
         t=i/20
         metrics.append([t,*a.pose,a.hopper,float(blocked),a.soft,a.mass()-a.original_mass,
                         a.base[2],*np.arctan(a.grade),a.chassis.speed,a.chassis.vertical_accel,
-                        *a.chassis.forces.sum(axis=1)])
+                        *a.chassis.forces.sum(axis=1),a.chassis.body_load])
         if i%args.camera_stride==0 or i==len(commands):
             data=camera(scene,K,args.width,args.height,cam_rng,args.clean)
             name=f'{i:06d}'
@@ -92,7 +92,7 @@ def simulate(args):
              beams=NOMINAL if args.nominal else KSC,T_base_lidar=transform(LR,LIDAR),
              T_base_camera=transform(CR,CAM))
     np.savez_compressed(out/'soil.npz',z=a.z,loose=a.loose,semantic=a.labels(),fixed=a.fixed)
-    np.savetxt(out/'physics.csv',metrics,delimiter=',',header='time,x,y,yaw,hopper_kg,blocked,soft,mass_error_kg,z,nose_rad,roll_rad,speed_mps,vertical_mps2,left_N,right_N')
+    np.savetxt(out/'physics.csv',metrics,delimiter=',',header='time,x,y,yaw,hopper_kg,blocked,soft,mass_error_kg,z,nose_rad,roll_rad,speed_mps,vertical_mps2,left_N,right_N,hull_N')
     write(out/'run.json',dict(seed=args.seed,env=str(out/'env'),duration=times[-1],plan=plan,
             device=cuda_backend.current().name if cuda_backend.current() else "CPU",
             frames=frames,classes=CLASSES,clean=args.clean,nominal=args.nominal,

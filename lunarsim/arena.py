@@ -207,8 +207,8 @@ class Arena:
     def attitude(self,dt=None):
         # Explicit calls reset the suspension after a teleport or scene edit.
         if dt is None:
-            self.chassis=Chassis(self)
             self.cut_depth=0.
+            self.chassis=Chassis(self)
         else:
             self.chassis.advance(self,dt)
         dx,dy=self.grade
@@ -319,7 +319,7 @@ class Arena:
             L[m]-=compact
             z[m]-=compact*(1-RATIO)
             self.tracks[s][m]|=contact
-            shove=np.minimum(L[m],np.maximum(0,mid+relief)*dt*(2*fresh+45*shear))
+            shove=np.minimum(L[m],np.maximum(0,mid+relief)*dt*(3*fresh+62*shear))
             scour=contact*min(abs(slip)*dt*.018,.002)
             kg=remove(m,shove+scour)
             # Scatter locally toward shoe edges, biased by transverse skid.
@@ -352,7 +352,7 @@ class Arena:
             kg=min(self.hopper,7*dt)
             deposit(np.exp(-((u+.61)/.066)**2-(w/.19)**6),kg)
             self.hopper-=kg
-        relax(z,L,lock,4)
+        relax(z,L,lock,6)
         return bool(blocked)
 
 

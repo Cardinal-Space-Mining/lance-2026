@@ -192,7 +192,7 @@ extern "C" __global__ void press(SOIL_ARGS)
         a[i].z -= compact * (.035 / .18);
         double shove = fmin(
             a[i].loose,
-            depth * p.dt * (2 * fresh + 45 * fabs(p.omega * u)));
+            depth * p.dt * (3 * fresh + 62 * fabs(p.omega * u)));
         double kg = a[i].take(
             shove + (pressure > 50 ? fmin(fabs(slip) * p.dt * .018, .002) : 0));
         for (int sign = -1; sign <= 1; sign += 2)
@@ -330,9 +330,12 @@ extern "C" __global__ void
         i = k;
     }
     double dist = axis >= 2 ? .0141421356 : .01;
-    double extra = a[i].z - a[j].z - dist * (a[i].loose > .0001 ? .7813 : 1.45);
+    double extra = a[i].z - a[j].z - dist * (a[i].loose > .0001 ? .625 : 1.45);
     if (extra > .00015)
     {
-        a[j].add(a[i].take(.36 * extra) / .145);
+        // A thin loose veneer cannot pull a stable compact bank down with it.
+        double compact = fmax(0., a[i].z - a[j].z - dist * 1.45);
+        double depth = fmin(.43 * extra, a[i].loose + .36 * compact);
+        a[j].add(a[i].take(depth) / .145);
     }
 }

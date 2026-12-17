@@ -199,7 +199,7 @@ class CUDA:
         self.launch('scatter_soil',blocks,*args)
         if cut or dump:
             self.launch('excavate',1,*args,threads=256)
-        for sweep in range(4):
+        for sweep in range(6):
             for phase in range(8):
                 self.launch('avalanche',blocks,*base,I(7-phase if sweep%2 else phase))
         self.read('state',state)

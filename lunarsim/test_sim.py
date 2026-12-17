@@ -83,6 +83,39 @@ class SurfaceTest(unittest.TestCase):
         self.assertLess(a.z.min(),b.z.min())
         self.assertGreater(a.z.max(),.002)
 
+    def test_high_center_and_scrape(self):
+        a=Arena(4,0,[])
+        a.loose.fill(.01)
+        # A narrow ridge fits entirely between the belts.
+        a.z[357:374,84:117]=.135
+        initial=a.mass()
+        a.attitude()
+        self.assertGreater(a.chassis.body_load,300)
+        self.assertLess(a.chassis.forces.sum(),300)
+        self.assertGreater(a.base[2],.015)
+        for _ in range(8): a.step(.25,.25)
+        self.assertLess(a.z[365,90],.135)
+        self.assertGreater(a.pose[0],1.)
+        self.assertAlmostEqual(a.mass(),initial,places=7)
+
+    def test_raised_cutter_contacts_without_collecting(self):
+        a=Arena(4,0,[])
+        a.z[355:376,149:157]=.055
+        initial=a.mass()
+        a.step(.2,.2)
+        self.assertGreater(a.chassis.body_load,10)
+        self.assertGreater(a.grade[0],0)
+        self.assertLess(a.z[365,150],.055)
+        self.assertEqual(a.hopper,0.)
+        self.assertAlmostEqual(a.mass(),initial,places=7)
+
+    def test_loose_surface_slips_on_stable_bank(self):
+        for layer in (0.,.001,.05):
+            z=np.array([[.012,0.,0.]],float)
+            loose=np.full_like(z,layer)
+            relax(z,loose,np.array([[False,False,True]]),6)
+            self.assertAlmostEqual(z[0,0],.012-min(layer,.0028),delta=.00015)
+
     def test_trench_crossing(self):
         # Median band is wide enough to support both belts on the bottom.
         a=Arena(11,0,[['trench',2.35,3.65,1.9,1.1,.12,np.pi/2]])

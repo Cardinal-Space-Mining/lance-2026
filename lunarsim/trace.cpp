@@ -138,12 +138,14 @@ extern "C" void slump(
                 }
                 double dx = cell * ((off == 1 || off == w) ? 1 : 1.41421356);
                 double excess =
-                    z[a] - z[b] - dx * (loose[a] > 0.0001 ? 0.7813 : 1.45);
+                    z[a] - z[b] - dx * (loose[a] > 0.0001 ? .625 : 1.45);
                 if (excess < 0.00015)
                 {
                     continue;
                 }
-                double dh = std::min(0.36 * excess, z[a] - floor_z);
+                double compact = std::max(0., z[a] - z[b] - dx * 1.45);
+                double depth = std::min(.43 * excess, loose[a] + .36 * compact);
+                double dh = std::min(depth, z[a] - floor_z);
                 if (dh <= 0)
                 {
                     continue;
