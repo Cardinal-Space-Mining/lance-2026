@@ -113,6 +113,24 @@
         }
     },
 
+    "luna_sim":
+    {
+        "pragma:default": null,
+
+        "lance2_ksc":
+        {
+            "scenario": "crossing.json",
+            "seed": 7,
+            "start": [0.75, 0.75, -1.5708],
+            "mode": "realtime"
+        },
+        "lance2_ksc_cpu":
+        {
+            "pragma:derived": "lance2_ksc",
+            "cpu": true
+        }
+    },
+
     "gz_gui" :
     {
         "pragma:default": null,
