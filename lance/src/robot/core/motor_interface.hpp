@@ -39,6 +39,8 @@
 
 #pragma once
 
+#include <cmath>
+
 #include <phoenix_ros_driver/msg/talon_ctrl.hpp>
 #include <phoenix_ros_driver/msg/talon_faults.hpp>
 #include <phoenix_ros_driver/msg/talon_info.hpp>
@@ -64,6 +66,22 @@ struct RobotMotorStatus
     inline double getHopperActNormalizedValue() const
     {
         return this->hopper_actuator.position;
+    }
+
+    /* Phoenix 6 publishes non-finite motion samples when CAN feedback is lost. */
+    bool hasValidMotionFeedback() const
+    {
+        return hasValidMotion(this->track_right) &&
+               hasValidMotion(this->track_left) &&
+               hasValidMotion(this->trencher) &&
+               hasValidMotion(this->hopper_belt) &&
+               hasValidMotion(this->hopper_actuator);
+    }
+
+protected:
+    static bool hasValidMotion(const TalonInfoMsg& info)
+    {
+        return std::isfinite(info.position) && std::isfinite(info.velocity);
     }
 };
 

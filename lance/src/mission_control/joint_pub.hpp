@@ -39,6 +39,8 @@
 
 #pragma once
 
+#include <cmath>
+
 #include <rclcpp/rclcpp.hpp>
 
 #include <sensor_msgs/msg/joint_state.hpp>
@@ -67,6 +69,11 @@ public:
             rclcpp::SensorDataQoS{},
             [this](const TalonInfoMsg& info)
             {
+                if (!std::isfinite(info.position))
+                {
+                    return;
+                }
+
                 JointStateMsg msg;
                 msg.header = info.header;
                 msg.name.push_back(lance::HOPPER_JOINT_NAME);

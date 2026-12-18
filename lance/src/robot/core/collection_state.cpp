@@ -222,6 +222,17 @@ CollectionState::CollectionState(
 }
 void CollectionState::update(const RobotMotorStatus& motors_status)
 {
+    if (!motors_status.hasValidMotionFeedback())
+    {
+        // Rebaseline on the next valid sample so gaps do not add odometry.
+        this->prev_trencher_rotations.reset();
+        this->prev_ltrack_rotations.reset();
+        this->prev_rtrack_rotations.reset();
+        this->prev_mining_depth.reset();
+        this->prev_impact_volume.reset();
+        return;
+    }
+
     const double trencher_rotations = motors_status.trencher.position;
     const double belt_rotations = motors_status.hopper_belt.position;
     const double ltrack_rotations = motors_status.track_left.position;

@@ -39,6 +39,8 @@
 
 #pragma once
 
+#include <limits>
+
 #define Phoenix_No_WPI
 #include <ctre/phoenix6/Pigeon2.hpp>
 #include <ctre/phoenix6/TalonFX.hpp>
@@ -164,8 +166,16 @@ inline TalonInfoMsg& operator<<(TalonInfoMsg& info, TalonT& m)
         std::is_same<TalonT, TalonFXS>::value);
 
     serializeTalonInfoNoStatus(info, m);
+    const bool is_connected = m.IsConnected();
+    if (!is_connected)
+    {
+        // Phoenix retains the last received motion samples after a CAN loss.
+        info.position = std::numeric_limits<double>::quiet_NaN();
+        info.velocity = std::numeric_limits<double>::quiet_NaN();
+        info.acceleration = std::numeric_limits<double>::quiet_NaN();
+    }
     info.status = (static_cast<uint8_t>(m.GetDeviceEnable().GetValue().value)) |
-                  (static_cast<uint8_t>(m.IsConnected()) << 1) |
+                  (is_connected ? TalonInfoMsg::STATUS_CONNECTED : 0) |
                   (static_cast<uint8_t>(m.HasResetOccurred()) << 2);
 
     return info;
