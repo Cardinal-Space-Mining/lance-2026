@@ -128,6 +128,13 @@
         {
             "pragma:derived": "lance2_ksc",
             "cpu": true
+        },
+        "lance2_ksc_cpu_lockstep":
+        {
+            "pragma:derived": "lance2_ksc_cpu",
+            "mode": "lockstep",
+            "lockstep_topic": "/cardinal_perception/odom_velocity",
+            "lockstep_type": "geometry_msgs/msg/TwistStamped"
         }
     },
 

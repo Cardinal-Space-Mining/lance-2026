@@ -24,6 +24,14 @@
             {
                 "luna_sim": "lance2_ksc_cpu"
             }
+        },
+        "lance2_ksc_cpu_lockstep":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ksc_cpu_lockstep"
+            }
         }
     },
 
