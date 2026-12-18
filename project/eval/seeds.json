@@ -1,0 +1,53 @@
+{
+    "smoke": [
+        {"seed": 0},
+        {"seed": 1},
+        {"seed": 2},
+        {"seed": 3},
+        {"seed": 4, "terrain": {"rocks": {"height": [0.1, 0.15]}}}
+    ],
+    "nightly": [
+        {"seed": 100},
+        {"seed": 101},
+        {"seed": 102},
+        {"seed": 103},
+        {"seed": 104},
+        {"seed": 105},
+        {"seed": 106},
+        {"seed": 107},
+        {"seed": 108},
+        {"seed": 109},
+        {"seed": 110},
+        {"seed": 111},
+        {"seed": 112},
+        {"seed": 113, "terrain": {"rocks": {"height": [0.1, 0.15]}}},
+        {"seed": 114, "terrain": {"rocks": {"height": [0.1, 0.15]}}},
+        {"seed": 115, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 116, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 117, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 118, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 119, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 120, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 121, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 122, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 123, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 124, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 125, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 126, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 127, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 128, "terrain": {"traversal": {"min_detour_ratio": 1.2}}},
+        {"seed": 129, "terrain": {"traversal": {"min_detour_ratio": 1.2}}}
+    ],
+    "faults": [
+        {"seed": 200},
+        {"seed": 201},
+        {"seed": 202},
+        {"seed": 203},
+        {"seed": 204},
+        {"seed": 205},
+        {"seed": 206},
+        {"seed": 207},
+        {"seed": 208},
+        {"seed": 209}
+    ]
+}
