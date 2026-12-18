@@ -20,3 +20,6 @@
 [submodule "orca"]
 	path = orca
 	url = https://github.com/Cardinal-Space-Mining/orca
+[submodule "luna-sim"]
+	path = luna-sim
+	url = https://github.com/Cardinal-Space-Mining/LunaSIM

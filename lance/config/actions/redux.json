@@ -18,6 +18,11 @@
             "net_delay_s": 0.0,
             "max_clock_pub_freq": 100.0
         },
+        "robot_luna_sim":
+        {
+            "pragma:derived": "robot_sim",
+            "sim_scan_format": "driver"
+        },
 
         "client_panda":
         {
@@ -59,6 +64,17 @@
             "pragma:derived": "client_dev_1",
             "is_sim": true,
             "net_delay_s": 0.0
+        },
+        "client_dev_1_luna_sim":
+        {
+            "pragma:derived": "client_dev_1_sim",
+            "sim_scan_format": "driver"
+        },
+        "client_localhost_luna_sim":
+        {
+            "pragma:derived": "client_dev_1_luna_sim",
+            "robot_hostname": "127.0.0.1",
+            "listen_port": 7448
         },
 
         "client_remapped":

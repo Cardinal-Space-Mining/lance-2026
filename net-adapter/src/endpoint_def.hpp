@@ -41,6 +41,7 @@
 
 #include <chrono>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -144,6 +145,10 @@ private:
         std::conditional_t<Is_Client, LatencyPublisher, NoLatencyPublisher>;
 
 private:
+    /* Lidar scans in one of two layouts. Gazebo's sim cloud is a fixed
+     * 5040-point dense grid of x, y, z, reflective (MS136SimScanAdapter).
+     * The multiScan driver, and LunaSIM, publish the driver's layout with
+     * layer, index, range and reflective fields (MS136ScanAdapter). */
     template<DataFlow D>
     class MS136ScanChannel
     {
@@ -153,7 +158,7 @@ private:
             zenoh::Session&,
             const std::string&,
             const rclcpp::QoS&,
-            bool is_sim,
+            bool use_gazebo_layout,
             DelayQueue* = nullptr,
             BandwidthMonitor* = nullptr);
 
@@ -201,6 +206,13 @@ private:
     };
 
 private:
+    /* Reads `sim_scan_format`: which scan layout a sim publishes. "gazebo"
+     * (the default, csm-sim) or "driver" (LunaSIM). Real sensors always use
+     * the driver layout, so the parameter only matters when is_sim is set.
+     * Robot and client must agree, since the two adapters project the
+     * dense grid differently. */
+    static bool readUseGazeboScanLayout(rclcpp::Node& node, bool is_sim);
+
     /* Returns a pointer to the delay queue when a delay is configured,
      * nullptr otherwise. Used during member initialisation so that adapters
      * self-wire onto the buffer (non-null) or go direct to zenoh (null). */
@@ -224,6 +236,7 @@ private:
     LatencyPublisherT latency_pub;
 
     const bool is_sim;
+    const bool use_gazebo_scan_layout;
 
     Channel<JoyAdapter, CLIENT_TO_ROBOT> joy;
     Channel<StdInt32Adapter, CLIENT_TO_ROBOT> watchdog_status;
@@ -268,7 +281,11 @@ EndPointNode<E>::EndPointNode() :
                 *this,
                 CONNECTION_PARAM_NAME,
                 DEFAULT_CONNECTION_HOSTNAME),
-            util::declare_and_get_param<int>(*this, "net_batch_size", 65535)))},
+            util::declare_and_get_param<int>(*this, "net_batch_size", 65535),
+            util::declare_and_get_param<int>(
+                *this,
+                "listen_port",
+                util::DEFAULT_PORT)))},
     delay_queue{std::chrono::duration<double>{
         util::declare_and_get_param(*this, "net_delay_s", 0.0)}},
 
@@ -276,12 +293,20 @@ EndPointNode<E>::EndPointNode() :
     latency_pub{*this, this->latency_ping, "lance/net_latency"},
 
     is_sim{util::declare_and_get_param(*this, "is_sim", false)},
+    use_gazebo_scan_layout{readUseGazeboScanLayout(*this, this->is_sim)},
 
     joy{PARAMS_FROM_TOPIC("lance/joy_ctrl")},
     watchdog_status{PARAMS_FROM_TOPIC("lance/watchdog_status")},
     remote_commands{PARAMS_FROM_TOPIC("lance/remote_cmds")},
 
-    lidar_scan{PARAMS_FROM_TOPIC_SIM("multiscan/lidar_scan")},
+    lidar_scan{
+        *this,
+        zsh,
+        "multiscan/lidar_scan",
+        rclcpp::SensorDataQoS{},
+        this->use_gazebo_scan_layout,
+        this->getQueue(),
+        &this->bandwidth},
     imu{PARAMS_FROM_TOPIC("multiscan/imu")},
 
     talon_data{PARAMS_FROM_TOPICS(
@@ -323,6 +348,24 @@ EndPointNode<E>::EndPointNode() :
 
 
 template<EndPoint E>
+bool EndPointNode<E>::readUseGazeboScanLayout(rclcpp::Node& node, bool is_sim)
+{
+    const std::string format = util::declare_and_get_param<std::string>(
+        node,
+        "sim_scan_format",
+        "gazebo");
+    if (format != "gazebo" && format != "driver")
+    {
+        RCLCPP_ERROR(
+            node.get_logger(),
+            "sim_scan_format must be \"gazebo\" or \"driver\", not \"%s\"",
+            format.c_str());
+        throw std::invalid_argument("invalid sim_scan_format");
+    }
+    return is_sim && format == "gazebo";
+}
+
+template<EndPoint E>
 EndPointNode<E>::LatencyPublisher::LatencyPublisher(
     rclcpp::Node& node,
     LatencyPing& pinger,
@@ -356,14 +399,14 @@ EndPointNode<E>::MS136ScanChannel<D>::MS136ScanChannel(
     zenoh::Session& zsh,
     const std::string& topic,
     const rclcpp::QoS& qos,
-    bool is_sim,
+    bool use_gazebo_layout,
     DelayQueue* dq,
     BandwidthMonitor* bw)
 {
     using SimChannelT = Channel<MS136SimScanAdapter, D>;
     using LiveChannelT = Channel<MS136ScanAdapter, D>;
 
-    if (is_sim)
+    if (use_gazebo_layout)
     {
         this->data =
             std::make_shared<SimChannelT>(node, zsh, topic, qos, dq, bw);
