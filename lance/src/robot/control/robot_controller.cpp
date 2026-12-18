@@ -100,7 +100,10 @@ void RobotController::iterate(
     RobotMotorCommands& commands)
 {
     const ControlMode prev_mode = this->control_mode;
-    this->control_mode = ControlStatus::getMode(ctrl_status);
+    const bool has_motor_feedback = motor_status.hasValidMotionFeedback();
+    this->control_mode = has_motor_feedback
+                             ? ControlStatus::getMode(ctrl_status)
+                             : ControlMode::DISABLED;
     const uint8_t ctrl_opts = ControlStatus::getOpts(ctrl_status);
 
     const RobotMotorStatus& filtered_status =
@@ -108,11 +111,18 @@ void RobotController::iterate(
     this->collection_state.update(filtered_status);
     this->sensing_interfaces.tf_cache.refresh();
 
-    this->stall_state.update(
-        filtered_status,
-        motor_faults,
-        commands,
-        this->params.iteration_period_seconds);
+    if (has_motor_feedback)
+    {
+        this->stall_state.update(
+            filtered_status,
+            motor_faults,
+            commands,
+            this->params.iteration_period_seconds);
+    }
+    else
+    {
+        commands.disableAll();
+    }
 
     // process transition actions
     switch (encodeTransition(prev_mode, this->control_mode))

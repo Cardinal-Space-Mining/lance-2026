@@ -70,17 +70,6 @@ static double getPotVal(Phoenix6Base::RclMotor<TalonFXS>& motor)
     return motor.config.pot.invert_sensor ? (1.0 - raw) : raw;
 }
 
-static TalonInfoMsg motorInfoWithPotPosition(
-    Phoenix6Base::RclMotor<TalonFXS>& motor,
-    bool is_disabled)
-{
-    TalonInfoMsg info{};
-    info << motor.motor;
-    info.status |= static_cast<uint8_t>(!is_disabled);
-    info.position = getPotVal(motor);
-    return info;
-}
-
 static inline uint8_t averageUint8(uint8_t a, uint8_t b)
 {
     return static_cast<uint8_t>(
@@ -270,6 +259,24 @@ void Phoenix6Base::RclMotor<MotorType>::executeCtrl(const TalonCtrlMsg& msg)
     // }
 }
 
+template<typename MotorType>
+void Phoenix6Base::RclMotor<MotorType>::readInfo(
+    TalonInfoMsg& info,
+    bool is_disabled)
+{
+    info << this->motor;
+    info.status |= static_cast<uint8_t>(!is_disabled);
+
+    if constexpr (std::is_same_v<MotorType, TalonFXS>)
+    {
+        if ((info.status & TalonInfoMsg::STATUS_CONNECTED) &&
+            this->config.sensor == SensorSource::AnalogPotentiometer)
+        {
+            info.position = getPotVal(*this);
+        }
+    }
+}
+
 // Explicit template instantiations
 template class Phoenix6Base::RclMotor<TalonFX>;
 template class Phoenix6Base::RclMotor<TalonFXS>;
@@ -312,10 +319,10 @@ Phoenix6Base::CustomMechanismPair::CustomMechanismPair(
 void Phoenix6Base::CustomMechanismPair::publishInfo(
     const rclcpp::Time& stamp) const
 {
-    const TalonInfoMsg leader_info =
-        motorInfoWithPotPosition(*leader, *is_disabled);
-    const TalonInfoMsg follower_info =
-        motorInfoWithPotPosition(*follower, *is_disabled);
+    TalonInfoMsg leader_info{};
+    TalonInfoMsg follower_info{};
+    this->leader->readInfo(leader_info, *this->is_disabled);
+    this->follower->readInfo(follower_info, *this->is_disabled);
 
 #define AVG_FIELDS(field) ((leader_info.field + follower_info.field) / 2)
 #define AVG_U8_FIELDS(field)                             \
@@ -336,7 +343,13 @@ void Phoenix6Base::CustomMechanismPair::publishInfo(
     info.motor_state = AVG_U8_FIELDS(motor_state);
     info.bridge_mode = AVG_U8_FIELDS(bridge_mode);
     info.control_mode = AVG_U8_FIELDS(control_mode);
-    info.status = AVG_U8_FIELDS(status);
+    // The pair is connected only when both motors are connected. Surface a
+    // reset from either motor without letting that bit affect connectivity.
+    info.status =
+        ((leader_info.status & follower_info.status) &
+         (TalonInfoMsg::STATUS_PHX_ENABLED | TalonInfoMsg::STATUS_CONNECTED)) |
+        ((leader_info.status | follower_info.status) &
+         TalonInfoMsg::STATUS_RESET_OCC);
 
 #undef AVG_FIELDS
 #undef AVG_U8_FIELDS

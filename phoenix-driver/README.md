@@ -489,6 +489,13 @@ The driver also subscribes to:
 
 - `lance/watchdog_status`: receives watchdog state from `std_msgs/msg/Int32`.
 
+When a LANCE 2 motor disconnects, its `info` topic keeps publishing with
+`STATUS_CONNECTED` cleared and position, velocity, and acceleration set to
+`NaN`. This also applies to the analog potentiometer position and to the
+combined motion sample when either motor in a custom mechanism disconnects.
+The robot controller disables motor commands while its motion feedback is
+invalid, and the joint-state publisher skips invalid hopper position samples.
+
 ## Phoenix 6 Status Bits
 
 `TalonInfo.status` is a `uint8_t` bitfield:

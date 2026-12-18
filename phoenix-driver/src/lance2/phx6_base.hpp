@@ -148,6 +148,9 @@ public:
             bool enable_ctrl_sub);
 
         void executeCtrl(const TalonCtrlMsg& msg);
+
+        /* Fill telemetry, using analog position only with a connected motor. */
+        void readInfo(TalonInfoMsg& info, bool is_disabled);
     };
 
 public:

@@ -736,20 +736,12 @@ void Phoenix6Driver::pubMotorInfoCb()
     info_msg.header.stamp = stamp;
     for (auto& m : this->FX_motors)
     {
-        info_msg << m->motor;
-        info_msg.status |= static_cast<uint8_t>(!is_disabled);
+        m->readInfo(info_msg, this->is_disabled);
         m->info_pub->publish(info_msg);
     }
     for (auto& m : this->FXS_motors)
     {
-        info_msg << m->motor;
-        info_msg.status |= static_cast<uint8_t>(!is_disabled);
-        if (m->config.sensor == SensorSource::AnalogPotentiometer)
-        {
-            double v = m->motor.GetAnalogVoltage().GetValueAsDouble();
-            double raw = v / m->config.pot.max_v;
-            info_msg.position = m->config.pot.invert_sensor ? (1.0 - raw) : raw;
-        }
+        m->readInfo(info_msg, this->is_disabled);
         m->info_pub->publish(info_msg);
     }
     for (auto& pair : custom_mechanisms)
