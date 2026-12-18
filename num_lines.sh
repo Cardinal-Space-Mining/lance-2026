@@ -6,6 +6,7 @@ IGNORE_PATTERNS=(
     phoenix-driver/libs/
     project/foxglove_layout.json
     csm-sim/assets/
+    .venv/
 )
 
 declare -A COLORS=(
