@@ -117,7 +117,13 @@ Some common examples are listed below:
     ```bash
     ./src/run.sh gz_full:=lance1_ucf_left gz_gui:=enabled foxglove_gui:=local
     ```
-7. Run robot control with **simulated motors only** (no Gazebo or perception) - a lightweight way to test control/mission logic:
+7. Run the same stack in **LunaSIM** (`luna-sim/`, GPU simulator with deformable regolith) instead of Gazebo. Set up LunaSIM's environment first (see `luna-sim/README.md`); the launch uses `luna-sim/.venv` when it exists:
+    ```bash
+    ./src/run.sh --local luna_full:=lance2_ksc
+    ```
+    - `luna_robot:=lance2_ksc` and `luna_client:=lance2_ksc` split it over two machines through net_adapter, as `gz_robot` and `gz_client` do. `luna_client:=lance2_ksc_localhost` runs the client on the same machine; give each side its own `ROS_DOMAIN_ID`.
+    - Only the KSC arena exists in LunaSIM so far. `luna_full:=lance2_ksc_cpu` runs without an NVIDIA GPU, slowly.
+8. Run robot control with **simulated motors only** (no Gazebo or perception) - a lightweight way to test control/mission logic:
     ```bash
     ./src/run.sh dev:=motor_sim
     ```

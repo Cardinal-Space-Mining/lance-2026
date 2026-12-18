@@ -2,11 +2,11 @@ import os
 import sys
 # import glob
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 
 from launch import LaunchDescription
 from launch_ros.actions import Node
-from launch.actions import OpaqueFunction
+from launch.actions import ExecuteProcess, OpaqueFunction
 
 sys.path.append(os.path.join(
     get_package_share_directory('launch_utils'), 'src'))
@@ -114,6 +114,42 @@ def get_motor_sim_action(config):
     print(f'Invalid motor_sim model : {target} (1 for lance-1, 2 for lance-2)')
     return None
 
+def find_luna_sim_root():
+    """LunaSIM is not a ROS package: use LUNASIM_ROOT, or the luna-sim
+    checkout in this workspace's src/ (<ws>/install/lance -> <ws>/src)."""
+    root = os.environ.get('LUNASIM_ROOT')
+    if root:
+        return root
+    workspace = os.path.dirname(os.path.dirname(get_package_prefix('lance')))
+    return os.path.join(workspace, 'src', 'luna-sim')
+
+def get_luna_sim_action(config):
+    """Run `lunasim bridge`. Each key becomes a flag: `start: [x, y, yaw]`
+    -> `--start x y yaw`, `cpu: true` -> `--cpu`. See luna-sim
+    docs/ros-bridge.md for the flags."""
+    root = config.pop('root', None) or find_luna_sim_root()
+    python = config.pop('python', None)
+    if python is None:
+        venv_python = os.path.join(root, '.venv', 'bin', 'python')
+        python = venv_python if os.path.exists(venv_python) else 'python3'
+    if not os.path.isdir(os.path.join(root, 'lunasim')):
+        print(f'LunaSIM not found at {root}: check out the luna-sim '
+              'submodule or set LUNASIM_ROOT')
+        return None
+    command = [python, '-m', 'lunasim', 'bridge']
+    for key, value in config.items():
+        flag = '--' + key.replace('_', '-')
+        if value is True:
+            command.append(flag)
+        elif value is False or value is None:
+            continue
+        elif isinstance(value, list):
+            command.extend([flag, *map(str, value)])
+        else:
+            command.extend([flag, str(value)])
+    return ExecuteProcess(cmd=command, cwd=root, output='screen',
+                          name='lunasim_bridge', sigterm_timeout='5')
+
 def get_robot_control_action(config):
     target = config.pop("controller", 0)
     if target == 1:
@@ -166,6 +202,10 @@ def get_robot_actions(config, launch_args={}):
         a.append(get_redux_action(config['redux']))
     if 'motor_sim' in config:
         a.append(get_motor_sim_action(config['motor_sim']))
+    if 'luna_sim' in config:
+        luna_sim = get_luna_sim_action(config['luna_sim'])
+        if luna_sim is not None:
+            a.append(luna_sim)
     if 'robot_control' in config:
         a.append(get_robot_control_action(config['robot_control']))
     if 'mission_control' in config:

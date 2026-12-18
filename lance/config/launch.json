@@ -19,6 +19,7 @@
         "presets/robot_presets.json",
         "presets/client_presets.json",
         "presets/gz_sim_presets.json",
+        "presets/luna_sim_presets.json",
         "presets/dev_presets.json",
         "presets/replay_presets.json"
     ]
