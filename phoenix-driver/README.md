@@ -463,6 +463,11 @@ position = 1.0 - (analog_voltage / pot_max_v)
 
 ## Runtime Topics
 
+At startup, the LANCE 2 driver makes up to three attempts per motor to apply
+its configuration, with a 250 ms timeout per attempt. If any motor exhausts
+its attempts, the driver exits before processing control or watchdog messages.
+Use a preset that lists only the motors on the bus for a partial bench setup.
+
 For each standalone LANCE 2 motor named `<name>`, the driver creates:
 
 - `lance/<name>/ctrl`: subscribes to `phoenix_ros_driver/msg/TalonCtrl`.
