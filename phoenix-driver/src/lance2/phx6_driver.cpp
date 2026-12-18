@@ -40,7 +40,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <optional>
+#include <stdexcept>
 
 #define Phoenix_No_WPI  // remove WPI dependencies
 #include <ctre/phoenix/cci/Diagnostics_CCI.h>
@@ -787,7 +789,21 @@ void Phoenix6Driver::pubMotorFaultCb()
 int main(int argc, char** argv)
 {
     rclcpp::init(argc, argv);
-    auto node = std::make_shared<Phoenix6Driver>();
+    std::shared_ptr<Phoenix6Driver> node;
+    try
+    {
+        node = std::make_shared<Phoenix6Driver>();
+    }
+    catch (const std::runtime_error& error)
+    {
+        RCLCPP_FATAL(
+            rclcpp::get_logger("lance2_phoenix6_driver"),
+            "Startup aborted before enabling motors: %s",
+            error.what());
+        c_Phoenix_Diagnostics_Dispose();
+        rclcpp::shutdown();
+        return EXIT_FAILURE;
+    }
     RCLCPP_INFO(node->get_logger(), "LANCE-2 phoenix6 driver initialized.");
 
     rclcpp::spin(node);

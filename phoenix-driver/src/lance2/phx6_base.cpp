@@ -40,11 +40,18 @@
 #include "phx6_base.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 #include <unordered_set>
 
 #include <ctre/phoenix6/controls/DifferentialFollower.hpp>
 
 #include "common.hpp"
+
+namespace
+{
+
+constexpr int NUM_CONFIG_ATTEMPTS = 3;
+constexpr units::time::second_t CONFIG_TIMEOUT_S{0.25};
 
 
 static bool isSupportedTalonCtrlMode(int8_t mode)
@@ -87,6 +94,7 @@ static inline uint8_t averageUint8(uint8_t a, uint8_t b)
         (static_cast<uint16_t>(a) + static_cast<uint16_t>(b)) / 2U);
 }
 
+}  // namespace
 
 
 
@@ -114,14 +122,6 @@ Phoenix6Base::RclMotor<MotorType>::RclMotor(
         rclcpp::SensorDataQoS{}))
 
 {
-    if (enable_ctrl_sub)
-    {
-        ctrl_sub = node->create_subscription<TalonCtrlMsg>(
-            ROBOT_TOPIC("") + name + "/ctrl",
-            TALON_CTRL_SUB_QOS,
-            [this](const TalonCtrlMsg& msg) { this->executeCtrl(msg); });
-    }
-
     // --- Init Motors -------------------------------------------------------------
     ConfigurationT phxConfig = buildMotorConfig<ConfigurationT>(
         config.kP,
@@ -165,16 +165,34 @@ Phoenix6Base::RclMotor<MotorType>::RclMotor(
         //     phx6::signals::TempSensorRequiredValue::Not_Required;
     }
 
-    auto config_status = motor.GetConfigurator().Apply(phxConfig);
-    if (!config_status.IsOK())
+    for (int attempt = 1; attempt <= NUM_CONFIG_ATTEMPTS; ++attempt)
     {
-        RCLCPP_ERROR(
-            logger,
-            "Failed to apply config for motor %s: %s (%d): %s",
-            name.c_str(),
+        const auto config_status =
+            this->motor.GetConfigurator().Apply(phxConfig, CONFIG_TIMEOUT_S);
+        if (config_status.IsOK())
+        {
+            break;
+        }
+
+        RCLCPP_WARN(
+            this->logger,
+            "Failed to apply config for motor %s (CAN ID %d, attempt %d/%d): "
+            "%s (%d): %s",
+            this->name.c_str(),
+            id,
+            attempt,
+            NUM_CONFIG_ATTEMPTS,
             config_status.GetName(),
             static_cast<int>(config_status),
             config_status.GetDescription());
+
+        // The watchdog feeds enable for the whole bus. Abort before spinning
+        // the node if any motor's limits could not be confirmed.
+        if (attempt == NUM_CONFIG_ATTEMPTS)
+        {
+            throw std::runtime_error(
+                "Could not apply config for motor " + this->name);
+        }
     }
 
     if (config.follows_id != -1)
@@ -224,6 +242,14 @@ Phoenix6Base::RclMotor<MotorType>::RclMotor(
     }
 
     this->motor.SetPosition(units::angle::turn_t{0});
+
+    if (enable_ctrl_sub)
+    {
+        this->ctrl_sub = node->create_subscription<TalonCtrlMsg>(
+            ROBOT_TOPIC("") + name + "/ctrl",
+            TALON_CTRL_SUB_QOS,
+            [this](const TalonCtrlMsg& msg) { this->executeCtrl(msg); });
+    }
 }
 
 template<typename MotorType>
