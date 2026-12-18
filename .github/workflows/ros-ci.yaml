@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    # lunarsim collects the LunaSIM work until it goes into main.
+    branches: [main, lunarsim]
   workflow_dispatch:
 
 jobs:
