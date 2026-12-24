@@ -8,7 +8,6 @@
             "pragma:action_overrides":
             {
                 "luna_sim": "lance2_ksc",
-                "motor_sim": "lance2_gz_sim",
                 "robot_tf": "lance2",
                 "joy_node": "enabled",
                 "robot_control": "lance2_ksc_sim",
@@ -46,7 +45,6 @@
             "pragma:action_overrides":
             {
                 "luna_sim": "lance2_ksc",
-                "motor_sim": "lance2_gz_sim",
                 "robot_tf": "lance2",
                 "robot_control": "lance2_ksc_sim",
                 "perception": "lance2_sim",

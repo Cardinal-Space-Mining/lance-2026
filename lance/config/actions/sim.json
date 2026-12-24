@@ -122,7 +122,8 @@
             "scenario": "crossing.json",
             "seed": 7,
             "start": [0.75, 0.75, -1.5708],
-            "mode": "realtime"
+            "mode": "realtime",
+            "motors": "talon"
         },
         "lance2_ksc_cpu":
         {
