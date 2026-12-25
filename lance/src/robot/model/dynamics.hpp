@@ -58,12 +58,25 @@
     inline constexpr T name##_ = static_cast<T>(val); \
     inline constexpr double name = name##_<double>;
 
+// Radius that turns a drive sprocket's rotation into track travel. One turn
+// moves the track by (sprocket teeth * chain pitch), whatever the height of
+// the grousers: on the ground they move as fast as the chain. So don't measure
+// from the axle to the grousers. That gave 24% too much on LANCE-2 and 16% on
+// LANCE-1. For a new robot, take the teeth and the pitch from the CAD, then
+// check it against LiDAR odometry on a straight drive (LunaSIM's
+// docs/new-robot.md has the steps and a script).
+#define SPROCKET_RADIUS_M(num_teeth, chain_pitch_m) \
+    (((num_teeth) * (chain_pitch_m)) / TWO_PI)
+
 namespace lance
 {
 
 #if LANCE <= 1
 CONSTEXPR_VAL_TEMPLATE(TRACK_GEARING, 64)
-CONSTEXPR_VAL_TEMPLATE(TRACK_EFFECTIVE_OUTPUT_RADIUS_M, 0.07032851)
+// 30 teeth, every other one used: the C2040 links are two pitches long
+CONSTEXPR_VAL_TEMPLATE(
+    TRACK_EFFECTIVE_OUTPUT_RADIUS_M,
+    SPROCKET_RADIUS_M(30, 0.0127))
 CONSTEXPR_VAL_TEMPLATE(TRACK_SEPARATION_M, 0.636)
 
 CONSTEXPR_VAL_TEMPLATE(TRENCHER_WIDTH_M, 0.254)
@@ -90,7 +103,10 @@ CONSTEXPR_VAL_TEMPLATE(MINING_DEPTH_FX_SLOPE, -0.3159)
 CONSTEXPR_VAL_TEMPLATE(MINING_MAX_DEPTH_M, 0.1016)
 #elif LANCE >= 2
 CONSTEXPR_VAL_TEMPLATE(TRACK_GEARING, 64)
-CONSTEXPR_VAL_TEMPLATE(TRACK_EFFECTIVE_OUTPUT_RADIUS_M, 0.045)
+// 18 teeth of #40 chain
+CONSTEXPR_VAL_TEMPLATE(
+    TRACK_EFFECTIVE_OUTPUT_RADIUS_M,
+    SPROCKET_RADIUS_M(18, 0.0127))
 CONSTEXPR_VAL_TEMPLATE(TRACK_SEPARATION_M, 0.632)
 
 CONSTEXPR_VAL_TEMPLATE(TRENCHER_WIDTH_M, 0.260)
@@ -337,4 +353,5 @@ constexpr inline T hopperBeltMpsToMotorRps(const T& belt_mps)
 #undef TWO_PI
 #undef RADIANS_PER_DEGREE
 #undef LITERS_PER_M_CUBED
+#undef SPROCKET_RADIUS_M
 #undef CONSTEXPR_VAL_TEMPLATE
