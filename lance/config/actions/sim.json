@@ -113,6 +113,41 @@
         }
     },
 
+    "luna_sim":
+    {
+        "pragma:default": null,
+
+        "lance2_ksc":
+        {
+            "scenario": "crossing.json",
+            "seed": 7,
+            "start": [0.75, 0.75, -1.5708],
+            "mode": "realtime"
+        },
+        "lance2_ucf_left":
+        {
+            "pragma:derived": "lance2_ksc",
+            "layout": "ucf_left"
+        },
+        "lance2_ucf_right":
+        {
+            "pragma:derived": "lance2_ksc",
+            "layout": "ucf_right"
+        },
+        "lance2_ksc_cpu":
+        {
+            "pragma:derived": "lance2_ksc",
+            "cpu": true
+        },
+        "lance2_ksc_cpu_lockstep":
+        {
+            "pragma:derived": "lance2_ksc_cpu",
+            "mode": "lockstep",
+            "lockstep_topic": "/cardinal_perception/odom_velocity",
+            "lockstep_type": "geometry_msgs/msg/TwistStamped"
+        }
+    },
+
     "gz_gui" :
     {
         "pragma:default": null,

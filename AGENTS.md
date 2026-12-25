@@ -28,6 +28,7 @@ through ROS discovery.
 | `launch-utils/` | `launch_utils` | JSON preset launch framework. *Submodule* |
 | `csm-utils/`, `csm-metrics/` | `csm_utils`, `csm_metrics` | Shared helpers, process/profiling metrics. *Submodules* |
 | `orca/` | — | Orca, the web app that runs the robot from a laptop (launch, deploy, logs, config editing) over SSH. *Submodule*, not a ROS package (`COLCON_IGNORE`); its team files are in `project/orca/`. See its README |
+| `luna-sim/` | — | LunaSIM, a standalone GPU simulator of the Lunabotics arena: deformable regolith, LiDAR and camera output, interactive driving, and a ROS 2 bridge with csm-sim's topic contract (`luna_*` presets). *Submodule* ([LunaSIM](https://github.com/Cardinal-Space-Mining/LunaSIM)), not a ROS package. See its README |
 | `csm-sim/` | `csm_sim` | Gazebo sim. **Separate GitLab repo, gitignored here** (`git clone https://gitlab.com/csm2.0/csm-sim` into `src/`) |
 | `project/` | — | Non-package files: install docs (`doc/`), `cyclonedds.xml`, Foxglove layout, training curriculum (`training/`), Orca's machine inventory and launch scenarios (`orca/`) |
 | `build.sh`, `run.sh`, `sync.sh` | — | Build, launch, and rsync-deploy scripts |
@@ -68,12 +69,13 @@ but keep new code warning-free.
 
 - `--local`: CycloneDDS with localhost-only discovery (`project/cyclonedds.xml`). **Use this whenever another ROS machine might be on the network** (the lab, or a two-machine sim test). Otherwise DDS bridges topics directly between machines and bypasses `net_adapter`.
 - `--canbus`: CAN bringup and teardown around the run (real motors only).
-- **Presets** select whole setups: `robot:=`, `client:=`, `gz_full:=`, `gz_robot:=`, `gz_client:=`, `dev:=`, `replay:=`. Names are `<lance1|lance2>_<ksc|ucf_left|ucf_right>`.
+- **Presets** select whole setups: `robot:=`, `client:=`, `gz_full:=`, `gz_robot:=`, `gz_client:=`, `luna_full:=`, `luna_robot:=`, `luna_client:=`, `dev:=`, `replay:=`. Names are `<lance1|lance2>_<ksc|ucf_left|ucf_right>`; the `luna_*` presets exist only for `lance2_ksc`.
 - **Actions** swap out one component and override the preset's choice, e.g. `foxglove_bridge:=null`, `redux:=client_mac_eth`, `gz_gui:=enabled`.
 
 Common runs:
 ```bash
 ./src/run.sh gz_full:=lance2_ksc gz_gui:=enabled          # full sim on one machine
+./src/run.sh --local luna_full:=lance2_ksc                 # the same in LunaSIM (luna_sim action -> `lunasim bridge`)
 ./src/run.sh dev:=motor_sim                                # control logic, simulated motors only
 ./src/run.sh replay:=lance2_perception bag:=<path>         # perception on a recorded bag
 ./src/run.sh --canbus --local robot:=lance2_ksc            # real robot
@@ -95,8 +97,8 @@ Common runs:
 
 ### Robot ⇄ client networking
 
-- `net_adapter`'s `robot_endpoint` and `client_endpoint` are zenoh peers. Each listens on **TCP 7447**. The client connects to the robot's IP, `robot_hostname` in its `redux` preset. The robot presets leave `client_hostname` empty, so the robot only listens and pairs with whichever client connects; set it to an IP to make the robot connect out as well.
-- In sim (`is_sim: true`), the endpoints use the sim lidar adapter and also forward the sim clock, at most `max_clock_pub_freq` times a second (100 by default, 0 for every message): each message is its own TCP segment, and Gazebo publishes ~1,000 a second.
+- `net_adapter`'s `robot_endpoint` and `client_endpoint` are zenoh peers. Each listens on **TCP 7447** (`listen_port`; only a robot and client on one machine need to change it). The client connects to the robot's IP, `robot_hostname` in its `redux` preset. The robot presets leave `client_hostname` empty, so the robot only listens and pairs with whichever client connects; set it to an IP to make the robot connect out as well.
+- In sim (`is_sim: true`), the endpoints forward the sim clock, and `sim_scan_format` picks the lidar adapter: `gazebo` (default) for csm-sim's fixed 5040-point cloud, `driver` for LunaSIM, which publishes the multiScan driver's layout. Both ends must match. The clock is forwarded at most `max_clock_pub_freq` times a second (100 by default, 0 for every message): each message is its own TCP segment, and Gazebo publishes ~1,000 a second.
 - Deploy code to the robot with `./src/sync.sh push --ws -u <user> -h <host> -r <remote ws>`. Pull recorded bags back with `./src/sync.sh pull --bags ...`. Bags are written to `bag_recordings/` in the directory you launched from (gitignored).
 
 ## Testing

@@ -56,19 +56,27 @@ using ZenohSub = ::zenoh::Subscriber<void>;
 /* A zenoh peer listening on TCP 7447 that also connects to the peer at
  * `hostname`. With an empty hostname it only listens and the other side
  * connects: the robot side then pairs with whichever client connects. */
+/* Peers listen on listen_port and connect to hostname on DEFAULT_PORT. Only
+ * a robot and client sharing one machine (sim tests) need another
+ * listen_port, since both would otherwise bind the same port. */
+constexpr int DEFAULT_PORT = 7447;
+
 inline zenoh::Config configDirectConnectTo(
     const std::string& hostname,
-    int batch_size = 65535)
+    int batch_size = 65535,
+    int listen_port = DEFAULT_PORT)
 {
     zenoh::Config config = zenoh::Config::create_default();
     config.insert_json5("mode", "\"peer\"");
     config.insert_json5("scouting/multicast/enabled", "false");
-    config.insert_json5("listen/endpoints", "[\"tcp/0.0.0.0:7447\"]");
+    config.insert_json5(
+        "listen/endpoints",
+        "[\"tcp/0.0.0.0:" + std::to_string(listen_port) + "\"]");
     if (!hostname.empty())
     {
         config.insert_json5(
             "connect/endpoints",
-            "[\"tcp/" + hostname + ":7447\"]");
+            "[\"tcp/" + hostname + ":" + std::to_string(DEFAULT_PORT) + "\"]");
     }
     config.insert_json5(
         "transport/link/tx/batch_size",
