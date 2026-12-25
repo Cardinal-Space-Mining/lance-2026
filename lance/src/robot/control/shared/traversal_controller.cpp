@@ -183,6 +183,8 @@ void TraversalController::initializeZone(
     this->arena_dest_zone.max() = dest_max;
     this->arena_dest_direction = Vec2f::Zero();
     this->destination_type = DestinationType::ZONE;
+    this->dest_frame = KeyFrame::INVALID_FRAME;
+    this->wait_reason = WaitReason::NONE;  // new goal: reset quietly
 
     if (this->tf_cache.hasTf(ROBOT_TO_ARENA_TF) &&
         this->arena_dest_zone.contains(this->tf_cache.getTf(ROBOT_TO_ARENA_TF)
@@ -232,7 +234,7 @@ void TraversalController::iterate(
                     this->params.hopper_actuator_max_speed);
                 break;
             }
-            if (this->need_traverse && !this->pplan_interface.hasPath())
+            if (this->need_traverse && !this->waitForPath())
             {
                 break;
             }
@@ -279,6 +281,10 @@ bool TraversalController::updateNeedsTraversal(
     const Vec2f& dest,
     KeyFrame frame)
 {
+    this->dest_position = dest;
+    this->dest_frame = frame;
+    this->wait_reason = WaitReason::NONE;  // new goal: reset quietly
+
     if (this->tf_cache.hasTf(KeyFrame::ROBOT_FRAME, frame) &&
         (this->tf_cache.getTf(KeyFrame::ROBOT_FRAME, frame)
              ->pose.vec.template head<2>() -
@@ -296,6 +302,108 @@ bool TraversalController::updateNeedsTraversal(
 }
 
 
+// --- Input checks ------------------------------------------------------------
+
+/* INITIALIZATION: true once a usable path for the current goal is in. Asks
+ * again if none arrives within auto_traversal.first_path_timeout_s. */
+bool TraversalController::waitForPath()
+{
+    if (this->checkPathAndTf())
+    {
+        return true;
+    }
+    if (this->wait_reason == WaitReason::NO_PATH_YET &&
+        this->pplan_interface.requestAge() >
+            this->params.auto_traversal_first_path_timeout_s)
+    {
+        std::cerr << "[TRAVERSAL]: no path within "
+                  << this->params.auto_traversal_first_path_timeout_s
+                  << " s; requesting again.\n";
+        this->pplan_interface.resend();
+    }
+    return false;
+}
+
+/* True if the latest path answers the current goal, is recent and is not a
+ * failure report, and odometry is current. Otherwise records why not. */
+bool TraversalController::checkPathAndTf()
+{
+    const PathPlanInterface& pplan = this->pplan_interface;
+
+    if (!pplan.isPathForCurrentRequest(
+            this->params.auto_traversal_path_settle_s))
+    {
+        this->setWaitReason(WaitReason::NO_PATH_YET);
+        return false;
+    }
+    if (pplan.pathAge() > this->params.auto_traversal_path_timeout_s)
+    {
+        this->setWaitReason(WaitReason::PATH_STALE);
+        return false;
+    }
+    if (pplan.isPlanFailed())
+    {
+        this->setWaitReason(WaitReason::PLAN_FAILED);
+        return false;
+    }
+    if (!this->isTfFresh())
+    {
+        return false;
+    }
+
+    this->setWaitReason(WaitReason::NONE);
+    return true;
+}
+
+bool TraversalController::isTfFresh()
+{
+    if (this->tf_cache.getAge(ODOM_TO_ROBOT_TF) > this->params.tf_timeout_s)
+    {
+        this->setWaitReason(WaitReason::TF_STALE);
+        return false;
+    }
+    return true;
+}
+
+/* Robot within reach of the requested point / pose goal, by TF. True when no
+ * goal frame is known (keeps the path-end check alone). */
+bool TraversalController::isNearDestination() const
+{
+    if (this->dest_frame == KeyFrame::INVALID_FRAME)
+    {
+        return true;
+    }
+    const auto* tf =
+        this->tf_cache.getTf(KeyFrame::ROBOT_FRAME, this->dest_frame);
+    if (!tf)
+    {
+        return false;
+    }
+    return (tf->pose.vec.template head<2>() - this->dest_position).norm() <=
+           this->params.auto_traversal_destination_thresh_m +
+               this->params.auto_traversal_goal_tolerance_m;
+}
+
+void TraversalController::setWaitReason(WaitReason reason)
+{
+    if (reason == this->wait_reason)
+    {
+        return;
+    }
+
+    static constexpr const char* REASON_TEXT[]{
+        "driving",
+        "waiting for a path to the current goal",
+        "planning failed, holding until a route is found",
+        "path is stale, holding",
+        "odometry is stale, holding"};
+    std::cerr << "[TRAVERSAL]: " << REASON_TEXT[static_cast<int>(reason)]
+              << "\n";
+
+    this->wait_reason = reason;
+}
+
+
 #define K1          (this->params.auto_traversal_stanley_k_coeff)
 #define K2          (this->params.auto_traversal_max_path_deviation_m)
 #define W_Kp        (this->params.auto_traversal_angular_kp)
@@ -310,11 +418,12 @@ bool TraversalController::iterateTraversal(
     const RobotMotorStatus& motor_status,
     RobotMotorCommands& commands)
 {
-    const PathMsg* path = this->pplan_interface.getPath();
-    if (!path)
+    // stale or failed inputs: hold still (commands start disabled)
+    if (!this->checkPathAndTf())
     {
         return false;
     }
+    const PathMsg* path = this->pplan_interface.getPath();
 
     // 1. OBTAIN KEYPOINTS RELATIVE TO BASE LINK -------------------------------
     std::vector<Vec2f> keypoints;
@@ -354,8 +463,11 @@ bool TraversalController::iterateTraversal(
         case DestinationType::POINT:
         case DestinationType::POSE:
         {
+            // the path's end alone isn't enough: a path planned for an
+            // earlier goal can end right next to the robot
             if (keypoints.back().norm() <=
-                this->params.auto_traversal_destination_thresh_m)
+                    this->params.auto_traversal_destination_thresh_m &&
+                this->isNearDestination())
             {
                 commands.disableTracks();
                 return true;
@@ -436,6 +548,11 @@ bool TraversalController::iterateReorient(
         {
             break;
         }
+    }
+
+    if (!this->isTfFresh())
+    {
+        return false;  // hold still until localization updates again
     }
 
     Vec2f target = this->arena_dest_direction;

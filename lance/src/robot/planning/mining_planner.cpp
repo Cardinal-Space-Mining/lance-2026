@@ -569,7 +569,20 @@ bool MiningPlanner::recheckPathValidity(const DirectedMiningPath& path)
     }
     if (!mining_eval.hasResult())
     {
-        return true;  // temporarily return true while waiting for the result
+        // Keep reporting the last verdict while the check is pending, but
+        // only for so long: a lost request or reply, or perception stopping,
+        // must not leave the path valid forever. Ask again next time.
+        if (mining_eval.requestAge() >
+            this->robot_params.perception_result_timeout_s)
+        {
+            MINING_PLANNER_ERROR(
+                "No mining path validity result within "
+                << this->robot_params.perception_result_timeout_s
+                << " s; treating the path as invalid.");
+            sent_validity_request = false;
+            this->last_path_validity = false;
+        }
+        return this->last_path_validity;
     }
     sent_validity_request = false;
 
@@ -577,6 +590,7 @@ bool MiningPlanner::recheckPathValidity(const DirectedMiningPath& path)
     if (distances == nullptr || distances->empty())
     {
         MINING_PLANNER_ERROR("Mining path validity result is missing.");
+        this->last_path_validity = false;
         return false;
     }
 
@@ -587,7 +601,9 @@ bool MiningPlanner::recheckPathValidity(const DirectedMiningPath& path)
         "Rechecking path validity. Distance to obstacle: "
         << distance << " meters. Path distance: " << path.getDistance()
         << " meters.");
-    return path.getDistance() <= distance + validity_tolerance_m;
+    this->last_path_validity =
+        path.getDistance() <= distance + validity_tolerance_m;
+    return this->last_path_validity;
 }
 
 bool MiningPlanner::updateMappedMatrices()
@@ -605,6 +621,7 @@ bool MiningPlanner::updateMappedMatrices()
     {
         // Sends the starting locations to the eval
         sent_validity_request = false;
+        this->last_path_validity = true;
         mining_eval.queryArenaFrame(this->getStartingLocations());
         sent_eval_request = true;
     }
@@ -612,6 +629,12 @@ bool MiningPlanner::updateMappedMatrices()
     if (!mining_eval.hasResult())
     {
         MINING_PLANNER_ERROR("Mining evaluation data not ready yet.");
+        if (mining_eval.requestAge() >
+            this->robot_params.perception_result_timeout_s)
+        {
+            // request or reply lost: send it again next time
+            sent_eval_request = false;
+        }
         return false;
     }
     sent_eval_request = false;

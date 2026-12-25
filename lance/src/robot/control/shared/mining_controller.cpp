@@ -132,16 +132,9 @@ void MiningConstraints::updateState(
         this->current_constraint = CONSTRAINT_MOTOR_STALL;
     }
 
-    if ((this->enabled_constraints & CONSTRAINT_OBSTACLE) &&
-        mining_eval.hasResult() && !mining_eval.getDists()->empty())
+    if (this->enabled_constraints & CONSTRAINT_OBSTACLE)
     {
-        const float d = mining_eval.getDists()->front();
-        if (d < this->remaining_dist ||
-            this->current_constraint == CONSTRAINT_OBSTACLE)
-        {
-            this->remaining_dist = d;
-            this->current_constraint = CONSTRAINT_OBSTACLE;
-        }
+        this->updateObstacleConstraint(mining_eval);
     }
     if (this->enabled_constraints & CONSTRAINT_HOPPER_FULL)
     {
@@ -200,6 +193,38 @@ uint8_t MiningConstraints::currentConstraint() const
 bool MiningConstraints::isConstraintEnabled(uint8_t c) const
 {
     return static_cast<bool>(this->enabled_constraints & c);
+}
+
+void MiningConstraints::updateObstacleConstraint(
+    const MiningEvalInterface& mining_eval)
+{
+    // Only a new result sets the distance; between results, updateOdom()
+    // counts it down as the robot advances. Copying the same result every
+    // cycle would undo that and act on a distance measured back then.
+    if (mining_eval.hasResult() && !mining_eval.getDists()->empty() &&
+        mining_eval.resultCount() != this->obstacle_result_count)
+    {
+        this->obstacle_result_count = mining_eval.resultCount();
+
+        const float d = mining_eval.getDists()->front();
+        if (d < this->remaining_dist ||
+            this->current_constraint == CONSTRAINT_OBSTACLE)
+        {
+            this->remaining_dist = d;
+            this->current_constraint = CONSTRAINT_OBSTACLE;
+        }
+        return;
+    }
+
+    // No result for too long (perception stopped, or the query was lost):
+    // stop rather than keep mining on an old distance.
+    const double timeout = this->params.perception_result_timeout_s;
+    if ((!mining_eval.hasResult() || mining_eval.resultAge() > timeout) &&
+        mining_eval.requestAge() > timeout)
+    {
+        this->remaining_dist = 0.f;
+        this->current_constraint = CONSTRAINT_OBSTACLE;
+    }
 }
 
 void MiningConstraints::updateOdom(const RobotMotorStatus& motor_status)

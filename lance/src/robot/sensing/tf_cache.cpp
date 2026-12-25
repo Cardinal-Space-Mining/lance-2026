@@ -39,6 +39,9 @@
 
 #include "tf_cache.hpp"
 
+#include <algorithm>
+#include <limits>
+
 #include <csm_utils/geometry.hpp>
 #include <csm_utils/time_cvt.hpp>
 
@@ -53,6 +56,7 @@ TfCache::TfCache(RclNode& node, const RobotParams& params) :
     arena_frame_id{params.arena_frame_id},
     odom_frame_id{params.odom_frame_id},
     robot_frame_id{params.robot_frame_id},
+    rcl_clock{node.get_clock()},
     tf_buffer{node.get_clock()},
     // LYRICAL DEPRECATION: tf_listener{this->tf_buffer, tf2_ros::TransformListener::RequiredInterfaces{node}}
     tf_listener{this->tf_buffer, &node}
@@ -66,6 +70,7 @@ TfCache::TfCache(
     arena_frame_id{arena_frame_id},
     odom_frame_id{odom_frame_id},
     robot_frame_id{robot_frame_id},
+    rcl_clock{node.get_clock()},
     tf_buffer{node.get_clock()},
     // LYRICAL DEPRECATION: tf_listener{this->tf_buffer, tf2_ros::TransformListener::RequiredInterfaces{node}}
     tf_listener{this->tf_buffer, &node}
@@ -75,6 +80,8 @@ TfCache::TfCache(
 void TfCache::refresh()
 {
     std::unique_lock lock{this->mtx};
+
+    const double now = this->rcl_clock->now().seconds();
 
     try
     {
@@ -91,6 +98,7 @@ void TfCache::refresh()
             this->arena_to_odom.inv_tf.tf = this->arena_to_odom.tf.tf.inverse();
             this->arena_to_odom.inv_tf.pose << this->arena_to_odom.inv_tf.tf;
             this->arena_to_odom.stamp = ts;
+            this->arena_to_odom.update_time = now;
         }
     }
     catch (...)
@@ -112,6 +120,7 @@ void TfCache::refresh()
             this->odom_to_robot.inv_tf.tf = this->odom_to_robot.tf.tf.inverse();
             this->odom_to_robot.inv_tf.pose << this->odom_to_robot.inv_tf.tf;
             this->odom_to_robot.stamp = ts;
+            this->odom_to_robot.update_time = now;
         }
     }
     catch (...)
@@ -164,6 +173,43 @@ double TfCache::getStamp(KeyTf k) const
             return -1.;
         }
     }
+}
+
+double TfCache::getAge(KeyTf k) const
+{
+    std::unique_lock lock{this->mtx};
+
+    const double now = this->rcl_clock->now().seconds();
+    switch (k)
+    {
+        case ARENA_TO_ODOM_TF:
+        case ODOM_TO_ARENA_TF:
+        {
+            return this->linkAge(this->arena_to_odom, now);
+        }
+        case ODOM_TO_ROBOT_TF:
+        case ROBOT_TO_ODOM_TF:
+        {
+            return this->linkAge(this->odom_to_robot, now);
+        }
+        case ROBOT_TO_ARENA_TF:
+        case ARENA_TO_ROBOT_TF:
+        {
+            return std::max(
+                this->linkAge(this->arena_to_odom, now),
+                this->linkAge(this->odom_to_robot, now));
+        }
+        default:
+        {
+            return std::numeric_limits<double>::infinity();
+        }
+    }
+}
+
+double TfCache::linkAge(const TfLink& link, double now) const
+{
+    return link.update_time < 0. ? std::numeric_limits<double>::infinity()
+                                 : now - link.update_time;
 }
 
 const TfCache::PoseTf* TfCache::getTf(KeyTf k) const
