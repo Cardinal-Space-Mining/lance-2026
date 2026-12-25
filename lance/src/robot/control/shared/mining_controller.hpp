@@ -93,6 +93,7 @@ public:
     bool isConstraintEnabled(uint8_t) const;
 
 protected:
+    void updateObstacleConstraint(const MiningEvalInterface&);
     void updateOdom(const RobotMotorStatus&);
 
 protected:
@@ -102,6 +103,7 @@ protected:
 
     float remaining_dist{0.f};
     float prev_odom{0.f};
+    uint64_t obstacle_result_count{0};  // last mining-eval result applied
     float target_fullness{0.f};
 
     uint8_t enabled_constraints{ALL_CONSTRAINTS};

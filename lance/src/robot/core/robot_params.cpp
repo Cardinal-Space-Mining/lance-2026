@@ -106,6 +106,8 @@ RobotParams::RobotParams(rclcpp::Node& node) :
     INIT_PARAM3(stall_analyzer, trencher, command_deadzone_rps, 1.f, float),
 
     INIT_PARAM(iteration_period_seconds, 0.05f, float),
+    INIT_PARAM(perception_result_timeout_s, 1.f, float),
+    INIT_PARAM(tf_timeout_s, 0.5f, float),
     INIT_PARAM(robot_frame_id, "base_link", std::string),
     INIT_PARAM(odom_frame_id, "odom", std::string),
     INIT_PARAM(arena_frame_id, "map", std::string),
@@ -130,6 +132,10 @@ RobotParams::RobotParams(rclcpp::Node& node) :
     INIT_PARAM2(auto_traversal, angular_kp, 1.f, float),
     INIT_PARAM2(auto_traversal, min_theta_window_deg, 2.f, float),
     INIT_PARAM2(auto_traversal, align_angular_thresh_deg, 0.5f, float),
+    INIT_PARAM2(auto_traversal, path_timeout_s, 1.f, float),
+    INIT_PARAM2(auto_traversal, first_path_timeout_s, 3.f, float),
+    INIT_PARAM2(auto_traversal, path_settle_s, 0.25f, float),
+    INIT_PARAM2(auto_traversal, goal_tolerance_m, 0.15f, float),
 
     INIT_PARAM2(auto_mining, min_path_length, 2.1f, float),
     INIT_PARAM2(auto_mining, min_replan_vol_liters, 8.f, float),

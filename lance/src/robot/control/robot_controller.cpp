@@ -73,6 +73,7 @@ RobotController::RobotController(RclNode& node) :
     teleop_controller{node, params, sensing_interfaces, shared_controllers}
 {
     this->stall_state.setConfig(StallAnalyzerConfig::fromParams(this->params));
+    this->last_commands.disableAll();
 }
 
 const HopperState& RobotController::hopperState() const
@@ -108,10 +109,11 @@ void RobotController::iterate(
     this->collection_state.update(filtered_status);
     this->sensing_interfaces.tf_cache.refresh();
 
+    // this cycle's commands aren't written yet
     this->stall_state.update(
         filtered_status,
         motor_faults,
-        commands,
+        this->last_commands,
         this->params.iteration_period_seconds);
 
     // process transition actions
@@ -172,6 +174,8 @@ void RobotController::iterate(
         {
         }
     }
+
+    this->last_commands = commands;
 }
 
 const RobotMotorStatus& RobotController::handleTestModeStateInjection(

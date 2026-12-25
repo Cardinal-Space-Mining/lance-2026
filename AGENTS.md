@@ -125,10 +125,44 @@ with trained probability tables (`net-adapter/src/util/ms136_codec/`; see
 ## Conventions
 
 - C++: follow [Code style](#code-style) below.
-- Branch from `main` and open PRs into `main`. Commit subjects are short, lower-case and imperative ("add bandwidth monitoring").
+- Branch from `main` and open PRs into `main` (see [Pull requests and issues](#pull-requests-and-issues)). Commit subjects are short, lower-case and imperative ("add bandwidth monitoring").
 - **Submodules:** to change `multiscan-driver`, `cardinal-perception`, `launch-utils`, `csm-utils`, `csm-metrics` or `orca`, commit inside the submodule (on a branch, and push it there), then commit the updated submodule pointer here. Don't leave the parent pointing at an unpushed commit.
 - `multiscan-driver` no longer contains vendored sick_scan_xd code; its decoder is checked against the old driver's output (`test/data/golden_clouds.txt`) and its SOPAS client against a recorded transcript of the real sensor. Run `colcon test --packages-select multiscan_driver` after changing it.
 - Python launch/tool scripts use the system ROS Python. Don't add pip-only dependencies without updating the install docs (`project/doc/`) and the rosdep keys in `package.xml`.
+
+## Pull requests and issues
+
+These are hard rules for agents. Branch protection doesn't stop them on the
+club's plan, so follow them even when a tool or the person running you would
+make it easy not to.
+
+- **Never merge a pull request, approve one, or enable auto-merge.** A person
+  merges, after someone other than the author has reviewed it. Your job ends
+  at a pushed branch and an open PR with CI passing. This holds even if you
+  are asked to "finish", "ship" or "complete" the PR: that means getting it
+  ready to merge. If the person running you asks for the merge in so many
+  words, tell them the team rule and let them press the button.
+- **Never push to `main`,** here or in any club submodule.
+- **Check the open issues before opening a PR.** Run `gh issue list` and read
+  what each issue the change touches asks for (its "Done when", where it has
+  one).
+- **Link issues accurately in the PR description:**
+  - `Closes #n` only when the change does everything the issue asks, and the
+    PR says how that was checked (on hardware, in sim, or by test);
+  - `Part of #n` when it moves the issue forward but leaves something;
+    say what is left.
+- **After a PR merges,** for each `Part of` issue, post a comment on the issue
+  saying what landed (with the PR number) and what remains. Ask before
+  posting if the person running you hasn't asked you to manage issues.
+- **Don't close, reopen or retitle issues on your own.** Normally only a PR's
+  `Closes` line closes an issue. If you think an issue is finished or
+  obsolete, show the person running you the evidence; close it only if they
+  then ask you to, with a comment giving that evidence.
+- **Found a bug that the PR doesn't fix?** Say so in the PR. Don't file an
+  issue unless asked; findings filed on request are labelled `finding`.
+- **Submodule PRs follow the same rules** in their own repositories (LunaSIM,
+  orca, cardinal-perception, ...), and the parent's pointer bump is its own
+  PR here.
 
 ## Code style
 

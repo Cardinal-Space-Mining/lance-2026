@@ -106,6 +106,11 @@ public:
 
     const float iteration_period_seconds;
 
+    // Ages are measured with this node's clock at receipt, never against
+    // message stamps, so clock offsets between machines don't matter.
+    const float perception_result_timeout_s;  // mining-eval results
+    const float tf_timeout_s;  // odom -> base_link updates while driving
+
     const std::string robot_frame_id;
     const std::string odom_frame_id;
     const std::string arena_frame_id;
@@ -132,6 +137,14 @@ public:
     const float auto_traversal_angular_kp;
     const float auto_traversal_min_theta_window_deg;
     const float auto_traversal_align_angular_thresh_deg;
+    // no newer path than this: hold still
+    const float auto_traversal_path_timeout_s;
+    // no path at all this long after a new goal: send the goal again
+    const float auto_traversal_first_path_timeout_s;
+    // ignore paths this long after perception acknowledges a new goal
+    const float auto_traversal_path_settle_s;
+    // robot to goal, on top of destination_thresh_m, to count as reached
+    const float auto_traversal_goal_tolerance_m;
 
     const float auto_mining_min_path_length; // The minimum length a mining path must be to be considered valid and added to the list of paths to choose from
     const float auto_mining_min_replan_vol_liters;  // The minimum volume that should be remaining before the mining planner replans a mining path

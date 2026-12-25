@@ -75,6 +75,14 @@ public:
     bool hasResult() const;
     const std::vector<float>* getDists() const;
 
+    /* Freshness, by this node's clock at receipt (results carry no stamp,
+     * and a clock offset to perception's machine must not matter). */
+    double resultAge() const;   // infinity before the first result
+    double requestAge() const;  // since the last query; infinity if none
+    /* Incremented for every result received, so a caller can act on new
+     * results only. */
+    uint64_t resultCount() const;
+
 protected:
     void updateResult(const MiningEvalResultsMsg::ConstSharedPtr& msg);
 
@@ -88,6 +96,10 @@ protected:
     MiningEvalResultsMsg::UniquePtr eval_results{nullptr};
     int32_t eval_id{-1};
     float offset_dist{0.f};
+
+    double result_receive_time{-1.};
+    double request_time{-1.};
+    uint64_t result_count{0};
 };
 
 };  // namespace lance
