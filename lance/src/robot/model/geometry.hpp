@@ -229,40 +229,22 @@ inline T distToBounds(const PoseTf3<T>& p, const Box2<T>& b)
     return distToBounds(p.pose, b);
 }
 
+/* The way the robot faces to dump into the inner zone: at a right angle to
+ * the zone's long side and into the outer zone, away from the nearer wall. */
 template<typename T>
 inline Vec2<T> innerZoneNormalDir(const Box2<T>& outer, const Box2<T>& inner)
 {
     const Vec2<T> inner_size = inner.sizes();
-    const Vec2<T> center_diff = inner.center() - outer.center();
+    const Vec2<T> to_middle = outer.center() - inner.center();
 
     // Does not explicitly handle when x and y are identical
     if (inner_size.x() > inner_size.y())
     {
-        // normal will be +/-y
-        if (center_diff.y() > 0)
-        {
-            // inner less positive than outer --> point towards positive
-            return Vec2<T>{0, 1};
-        }
-        else
-        {
-            // inner more positive than outer --> point towards negative
-            return Vec2<T>{0, -1};
-        }
+        return Vec2<T>{0, to_middle.y() > 0 ? 1 : -1};
     }
     else
     {
-        // normal will be +/-x
-        if (center_diff.x() > 0)
-        {
-            // inner less positive than outer --> point towards positive
-            return Vec2<T>{1, 0};
-        }
-        else
-        {
-            // inner more positive than outer --> point towards negative
-            return Vec2<T>{-1, 0};
-        }
+        return Vec2<T>{to_middle.x() > 0 ? 1 : -1, 0};
     }
 }
 
