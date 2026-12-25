@@ -101,6 +101,8 @@ protected:
 
     ControlMode control_mode{ControlMode::DISABLED};
     RobotMotorStatus filtered_status;
+    // what the motors were last told, which their status and faults answer to
+    RobotMotorCommands last_commands;
 };
 
 };  // namespace lance
