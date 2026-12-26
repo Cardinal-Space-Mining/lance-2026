@@ -122,7 +122,14 @@ Some common examples are listed below:
     ./src/run.sh --local luna_full:=lance2_ksc
     ```
     - `luna_robot:=lance2_ksc` and `luna_client:=lance2_ksc` split it over two machines through net_adapter, as `gz_robot` and `gz_client` do. `luna_client:=lance2_ksc_localhost` runs the client on the same machine; give each side its own `ROS_DOMAIN_ID`.
-    - Only the KSC arena exists in LunaSIM so far. `luna_full:=lance2_ksc_cpu` runs without an NVIDIA GPU, slowly.
+    - For the UCF arenas use `lance2_ucf_left` or `lance2_ucf_right` with `luna_full`, or select the same half on both `luna_robot` and `luna_client`. `luna_full:=lance2_ksc_cpu` runs without an NVIDIA GPU, slowly.
+    - For a split UCF check on one machine, run these commands in separate terminals. The domains keep DDS traffic separate so the scans and clock go through net_adapter.
+
+      ```bash
+      ROS_DOMAIN_ID=84 ./src/run.sh --local luna_robot:=lance2_ucf_right foxglove_bridge:=null
+      ROS_DOMAIN_ID=85 ./src/run.sh --local luna_client:=lance2_ucf_right redux:=client_localhost_luna_sim
+      ```
+
 8. Run robot control with **simulated motors only** (no Gazebo or perception) - a lightweight way to test control/mission logic:
     ```bash
     ./src/run.sh dev:=motor_sim
@@ -144,6 +151,23 @@ Some common examples are listed below:
 
 > [!TIP]
 > All available presets can be found in the `lance/config/presets` directory, and all low-level action configs can be found in the `lance/config/actions` directory.
+
+### Zenoh on ROS 2 Lyrical
+
+If both net_adapter endpoints abort at startup, compare the Zenoh library
+in `build/net_adapter/CMakeFiles/robot_endpoint.dir/link.txt` with the
+one shown by `ldd install/net_adapter/lib/net_adapter/robot_endpoint` after
+sourcing the workspace. A system Zenoh 1.8 build failed here when ROS
+loaded its bundled 1.10.1 library. If the runtime uses `zenoh_cpp_vendor`,
+rebuild both endpoints against the matching headers and library from a
+ROS-sourced workspace root.
+
+```bash
+vendor="$(ros2 pkg prefix zenoh_cpp_vendor)/opt/zenoh_cpp_vendor/lib/cmake"
+colcon build --symlink-install --packages-select net_adapter \
+    --cmake-args -Wno-dev -DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=ON \
+    -Dzenohc_DIR="$vendor/zenohc" -Dzenohcxx_DIR="$vendor/zenohcxx"
+```
 
 ## Orca (running the robot from a laptop)
 [Orca](https://github.com/Cardinal-Space-Mining/orca) is the team's robot orchestrator, included as the `orca` submodule. It's a web app you run on your laptop that drives every machine over SSH: it shows which machines are up and what code they have, launches the robot and driver station together with live output (the same `./src/run.sh` commands as above, with each side pointed at the other's current address), deploys and builds code, pulls bags, reads and cleans up logs, and browses and edits `lance/config`.

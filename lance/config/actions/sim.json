@@ -125,6 +125,16 @@
             "mode": "realtime",
             "motors": "talon"
         },
+        "lance2_ucf_left":
+        {
+            "pragma:derived": "lance2_ksc",
+            "layout": "ucf_left"
+        },
+        "lance2_ucf_right":
+        {
+            "pragma:derived": "lance2_ksc",
+            "layout": "ucf_right"
+        },
         "lance2_ksc_cpu":
         {
             "pragma:derived": "lance2_ksc",

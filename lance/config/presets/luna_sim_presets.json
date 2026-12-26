@@ -16,6 +16,26 @@
                 "foxglove_bridge": "all"
             }
         },
+        "lance2_ucf_left":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ucf_left",
+                "robot_control": "lance2_ucf_left_sim",
+                "mission_control": "lance2_ucf_left_sim"
+            }
+        },
+        "lance2_ucf_right":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ucf_right",
+                "robot_control": "lance2_ucf_right_sim",
+                "mission_control": "lance2_ucf_right_sim"
+            }
+        },
         "lance2_ksc_cpu":
         {
             "pragma:derived": "lance2_ksc",
@@ -51,6 +71,24 @@
                 "redux": "robot_luna_sim",
                 "foxglove_bridge": "all"
             }
+        },
+        "lance2_ucf_left":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ucf_left",
+                "robot_control": "lance2_ucf_left_sim"
+            }
+        },
+        "lance2_ucf_right":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ucf_right",
+                "robot_control": "lance2_ucf_right_sim"
+            }
         }
     },
 
@@ -68,6 +106,22 @@
                 "redux": "client_dev_1_luna_sim",
                 "perception": "lance2_sim",
                 "foxglove_bridge": "all"
+            }
+        },
+        "lance2_ucf_left":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "mission_control": "lance2_ucf_left_sim"
+            }
+        },
+        "lance2_ucf_right":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "mission_control": "lance2_ucf_right_sim"
             }
         },
         "lance2_ksc_localhost":

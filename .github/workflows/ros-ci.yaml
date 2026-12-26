@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    # lunarsim collects the LunaSIM work until it goes into main.
+    branches: [main, lunarsim]
   workflow_dispatch:
 
 jobs:
@@ -18,8 +19,11 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
-        with:
-          submodules: true
+
+      # LunaSIM (luna-sim) is private and not a ROS package, so the build
+      # doesn't need it and the workflow's token can't clone it.
+      - name: Check out submodules except luna-sim
+        run: git -c submodule.luna-sim.update=none submodule update --init
 
       - name: Build ROS 2 ${{ matrix.ros_distro }} container
         run: |
@@ -45,8 +49,11 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
-        with:
-          submodules: true
+
+      # LunaSIM (luna-sim) is private and not a ROS package, so the build
+      # doesn't need it and the workflow's token can't clone it.
+      - name: Check out submodules except luna-sim
+        run: git -c submodule.luna-sim.update=none submodule update --init
 
       - name: Set up QEMU for ARM64
         uses: docker/setup-qemu-action@v3
