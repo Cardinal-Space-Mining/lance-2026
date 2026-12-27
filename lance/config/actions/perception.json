@@ -114,6 +114,7 @@
                     {
                         "k_correspondences": 24,
                         "max_correspondence_distance": 0.25,
+                        "robust_distance": 0.02,
                         "max_iterations": 48,
                         "transformation_epsilon": 0.0005,
                         "euclidean_fitness_epsilon": 0.0005,
