@@ -1,19 +1,15 @@
 {
-    "label": "Gazebo sim, split",
-    "description": "Gazebo plus the robot code on one machine and the driver station on another, talking through net_adapter like a real run. Needs csm-sim on the robot side. Good for testing the network path with simulated sensors.",
+    "label": "LunaSIM, split",
+    "description": "LunaSIM plus the robot code on one machine and the driver station on another, talking through net_adapter like a real run. Good for testing the network path with simulated sensors. Pick two different machines: on one, both sides would share ROS topics and net_adapter's port. LANCE-2 only. The robot side needs luna-sim set up (src/luna-sim/README.md) and an NVIDIA GPU; without one, add luna_sim:=lance2_ksc_cpu to its arguments (KSC only; a mac always uses the CPU).",
     "order": 30,
     "roles": {
         "robot": {"label": "Simulator + robot", "default": "local"},
         "client": {"label": "Driver station", "default": "local"}
     },
     "options": {
-        "robot": {"label": "Robot", "default": "lance2",
-                  "choices": {"lance2": "LANCE-2", "lance1": "LANCE-1"}},
         "arena": {"label": "Arena", "default": "ksc",
                   "choices": {"ksc": "KSC", "ucf_left": "UCF left",
-                              "ucf_right": "UCF right"}},
-        "gui": {"label": "Gazebo window", "default": "null",
-                "choices": {"null": "Headless", "enabled": "Show window"}}
+                              "ucf_right": "UCF right"}}
     },
     "processes": [
         {
@@ -22,7 +18,7 @@
             "role": "robot",
             "lance": {
                 "flags": ["--local"],
-                "args": {"gz_robot": "{robot}_{arena}", "gz_gui": "{gui}"},
+                "args": {"luna_robot": "lance2_{arena}"},
                 "set": {"redux": {"client_hostname": "{ip:client}"}}
             }
         },
@@ -34,7 +30,7 @@
             "start_delay_s": 5,
             "lance": {
                 "flags": ["--local"],
-                "args": {"gz_client": "{robot}_{arena}"},
+                "args": {"luna_client": "lance2_{arena}"},
                 "set": {"redux": {"robot_hostname": "{ip:robot}"}}
             }
         }

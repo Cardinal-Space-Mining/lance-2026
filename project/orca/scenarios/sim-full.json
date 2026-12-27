@@ -1,18 +1,16 @@
 {
-    "label": "Gazebo sim, one machine",
-    "description": "Simulator, robot code and driver station all on one machine (no net_adapter). The quickest way to try control or mission logic in a simulated arena. Needs csm-sim.",
+    "label": "LunaSIM, one machine",
+    "description": "LunaSIM, robot code and driver station all on one machine (no net_adapter). The quickest way to try control or mission logic in a simulated arena. LANCE-2 only. No simulator window: watch it in Foxglove. Needs luna-sim set up (src/luna-sim/README.md) and an NVIDIA GPU; without one, pick a CPU arena (a mac always uses the CPU).",
     "order": 40,
     "roles": {
         "machine": {"label": "Machine", "default": "local"}
     },
     "options": {
-        "robot": {"label": "Robot", "default": "lance2",
-                  "choices": {"lance2": "LANCE-2", "lance1": "LANCE-1"}},
         "arena": {"label": "Arena", "default": "ksc",
                   "choices": {"ksc": "KSC", "ucf_left": "UCF left",
-                              "ucf_right": "UCF right"}},
-        "gui": {"label": "Gazebo window", "default": "enabled",
-                "choices": {"enabled": "Show window", "null": "Headless"}}
+                              "ucf_right": "UCF right",
+                              "ksc_cpu": "KSC, CPU only",
+                              "ksc_cpu_lockstep": "KSC, CPU only, slower than real time (waits for perception)"}}
     },
     "processes": [
         {
@@ -20,8 +18,8 @@
             "label": "Full simulation",
             "role": "machine",
             "lance": {
-                "flags": [],
-                "args": {"gz_full": "{robot}_{arena}", "gz_gui": "{gui}"}
+                "flags": ["--local"],
+                "args": {"luna_full": "lance2_{arena}"}
             }
         }
     ]
