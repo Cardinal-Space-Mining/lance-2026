@@ -34,7 +34,7 @@
             {
                 "frame_id": "",
                 "publish_tf": true,
-                "time_offset_ms": -5.4,
+                "arrival_delay_ms": 10.5,
                 "orientation_covariance": [0.0, 0.0, 0.0],
                 "angular_velocity_covariance": [0.0, 0.0, 0.0],
                 "linear_acceleration_covariance": [0.0, 0.0, 0.0],
