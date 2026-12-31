@@ -27,7 +27,7 @@
             "lance": {
                 "flags": [],
                 "args": {
-                    "multiscan_driver": "net2_ghost_annotate",
+                    "multiscan_driver": "net2_ghost_mark",
                     "foxglove_bridge": "all",
                     "bag_record": "sensor_data",
                     "robot_tf": "{robot}"

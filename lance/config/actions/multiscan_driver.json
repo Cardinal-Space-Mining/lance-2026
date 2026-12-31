@@ -132,16 +132,6 @@
             "pragma:derived": "net2_ghost_mark",
             "ghost_filter.mode": "drop"
         },
-        "net1_ghost_annotate":
-        {
-            "pragma:derived": "net1_ghost_mark",
-            "ghost_filter.mode": "annotate"
-        },
-        "net2_ghost_annotate":
-        {
-            "pragma:derived": "net2_ghost_mark",
-            "ghost_filter.mode": "annotate"
-        },
 
         "net1_debug":
         {

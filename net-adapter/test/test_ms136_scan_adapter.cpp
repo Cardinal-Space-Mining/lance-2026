@@ -93,7 +93,7 @@ PointCloudMsg makeScan(bool with_marks, bool with_ghosts)
     addField("reflective", PointField::FLOAT32);
     if (with_marks)
     {
-        addField("ghost", PointField::FLOAT32);
+        addField("artifact", PointField::FLOAT32);
     }
 
     const auto append = [&scan](auto value)
@@ -114,7 +114,7 @@ PointCloudMsg makeScan(bool with_marks, bool with_ghosts)
         append(0.f);
         if (with_marks)
         {
-            append(isGhost(beam) ? 1.f : 0.f);
+            append(isGhost(beam) ? -0.8f : 0.1f);
         }
         scan.width++;
     }

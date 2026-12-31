@@ -165,14 +165,14 @@ bool MS136ScanAdapter::serializeMsg(
         "reflective",
         ReqElems{&reflector_off, PointField::FLOAT32});
 
-    // offset of the driver's mark on ghost points, which stay behind
-    std::optional<uint32_t> ghost_off;
+    // negative for the points that the driver takes for ghosts: they stay behind
+    std::optional<uint32_t> artifact_off;
 
     for (const PointField& field : msg.fields)
     {
-        if (field.name == "ghost" && field.datatype == PointField::FLOAT32)
+        if (field.name == "artifact" && field.datatype == PointField::FLOAT32)
         {
-            ghost_off = field.offset;
+            artifact_off = field.offset;
         }
 
         const auto iter = required_fields.find(field.name);
@@ -195,8 +195,8 @@ bool MS136ScanAdapter::serializeMsg(
     for (auto p = msg.data.begin(); p < msg.data.end(); p += msg.point_step)
     {
         const uint8_t* pt_base = p.base();
-        if (ghost_off &&
-            *reinterpret_cast<const float*>(pt_base + *ghost_off) > 0.f)
+        if (artifact_off &&
+            *reinterpret_cast<const float*>(pt_base + *artifact_off) < 0.f)
         {
             continue;
         }
