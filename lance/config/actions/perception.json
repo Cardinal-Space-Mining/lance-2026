@@ -20,6 +20,12 @@
                     "max": [  0.790, 0.575, 0.925 ]
                 }
             ],
+            "dust_filter":
+            {
+                "enabled": false,
+                "max_range": 1.7,
+                "min_intensity": 52428.0
+            },
             "trajectory_filter":
             {
                 "sampling_window_s": 0.6,
@@ -31,6 +37,12 @@
                     "max_linear_deviation": 0.01,
                     "max_angular_deviation": 0.02
                 }
+            },
+            "map_alignment":
+            {
+                "min_measurements": 10,
+                "max_linear_deviation": 0.05,
+                "max_angular_deviation": 0.05
             },
             "dlo":
             {
@@ -136,7 +148,10 @@
                 "vox_resolution": 0.03,
                 "max_proportion_leftover": 0.05,
                 "min_num_input_points": 300,
-                "min_plane_seg_points": 80
+                "min_plane_seg_points": 80,
+                "level_with_gravity": true,
+                "gravity_window_s": 5.0,
+                "max_boards_lean": 0.26
             },
             "mapping":
             {
@@ -145,6 +160,8 @@
                 "frustum_search_radius": 0.015,
                 "radial_distance_thresh": 0.008,
                 "surface_width": 0.02,
+                "replace_depth": 0.05,
+                "ring_spacing": 0.09,
                 "delete_max_range": 4.0,
                 "add_max_range": 4.0,
                 "voxel_size": 0.02
