@@ -92,8 +92,10 @@ Common runs:
 - Framework docs: `launch-utils/README.md`.
 - `multiscan_driver` presets: `net1` and `net2` (which sensor IP) set every
   driver parameter (see `multiscan-driver/config/params.yaml` for what each
-  means). `<net>_ghost_drop` and `<net>_ghost_annotate` turn on its ghost
-  point filter. Select one with `multiscan_driver:=<preset>`.
+  means). `<net>_ghost_mark` turns on its ghost point filter: every point
+  stays in the scan, and so in the bags, with the filter's score, and
+  perception and `net_adapter` skip those it takes for ghosts.
+  `<net>_ghost_drop` removes them instead. Select one with `multiscan_driver:=<preset>`.
 
 ### Robot ⇄ client networking
 
