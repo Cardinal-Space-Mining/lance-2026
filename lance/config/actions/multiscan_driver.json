@@ -61,10 +61,10 @@
             },
             "ghost_filter":
             {
-                "enabled": false,
+                "enabled": true,
                 "model_file": "artifact_full",
                 "fallback_model_file": "artifact_xyz",
-                "mode": "drop",
+                "mode": "mark",
                 "threshold": -1.0,
                 "early_exit": true
             },
@@ -121,27 +121,6 @@
         {
             "pragma:derived": "net1",
             "lidar_hostname": "${ ip.net2.lidar }"
-        },
-
-        "net1_ghost_drop":
-        {
-            "pragma:derived": "net1",
-            "ghost_filter.enabled": true
-        },
-        "net2_ghost_drop":
-        {
-            "pragma:derived": "net2",
-            "ghost_filter.enabled": true
-        },
-        "net1_ghost_annotate":
-        {
-            "pragma:derived": "net1_ghost_drop",
-            "ghost_filter.mode": "annotate"
-        },
-        "net2_ghost_annotate":
-        {
-            "pragma:derived": "net2_ghost_drop",
-            "ghost_filter.mode": "annotate"
         },
 
         "net1_debug":

@@ -120,6 +120,15 @@ if(BUILD_TESTING)
     ament_add_gtest(test_delay_queue
         "test/test_delay_queue.cpp"
         "src/core/delay_queue.cpp")
+    ament_add_gtest(test_ms136_scan_adapter
+        "test/test_ms136_scan_adapter.cpp")
+    target_link_libraries(test_ms136_scan_adapter
+        adapters_core)
+    if(NOT APPLE)
+        # rclcpp needs rcl, which the test doesn't use itself: ld drops it
+        target_link_options(test_ms136_scan_adapter PRIVATE
+            "LINKER:--no-as-needed")
+    endif()
 endif()
 
 # --- Export -------------------------------------------------------------------

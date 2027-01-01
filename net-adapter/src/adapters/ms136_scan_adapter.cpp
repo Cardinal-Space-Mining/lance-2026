@@ -42,6 +42,7 @@
 #include <memory>
 #include <string>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <unordered_map>
 
@@ -164,8 +165,16 @@ bool MS136ScanAdapter::serializeMsg(
         "reflective",
         ReqElems{&reflector_off, PointField::FLOAT32});
 
+    // negative for the points that the driver takes for ghosts: they stay behind
+    std::optional<uint32_t> artifact_off;
+
     for (const PointField& field : msg.fields)
     {
+        if (field.name == "artifact" && field.datatype == PointField::FLOAT32)
+        {
+            artifact_off = field.offset;
+        }
+
         const auto iter = required_fields.find(field.name);
         if (iter != required_fields.end())
         {
@@ -186,6 +195,12 @@ bool MS136ScanAdapter::serializeMsg(
     for (auto p = msg.data.begin(); p < msg.data.end(); p += msg.point_step)
     {
         const uint8_t* pt_base = p.base();
+        if (artifact_off &&
+            *reinterpret_cast<const float*>(pt_base + *artifact_off) < 0.f)
+        {
+            continue;
+        }
+
         const size_t layer_i = static_cast<size_t>(
             *reinterpret_cast<const uint32_t*>(pt_base + layer_off));
 
