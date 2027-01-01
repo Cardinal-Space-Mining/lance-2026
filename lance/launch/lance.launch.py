@@ -6,7 +6,7 @@ from ament_index_python.packages import get_package_prefix, get_package_share_di
 
 from launch import LaunchDescription
 from launch_ros.actions import Node
-from launch.actions import ExecuteProcess, OpaqueFunction
+from launch.actions import ExecuteProcess, OpaqueFunction, Shutdown
 
 sys.path.append(os.path.join(
     get_package_share_directory('launch_utils'), 'src'))
@@ -126,7 +126,8 @@ def find_luna_sim_root():
 def get_luna_sim_action(config):
     """Run `lunasim bridge`. Each key becomes a flag: `start: [x, y, yaw]`
     -> `--start x y yaw`, `cpu: true` -> `--cpu`. See luna-sim
-    docs/ros-bridge.md for the flags."""
+    docs/ros-bridge.md for the flags. With `menu`, LunaSIM asks for the arena
+    first, and closing that menu ends the launch."""
     root = config.pop('root', None) or find_luna_sim_root()
     python = config.pop('python', None)
     if python is None:
@@ -136,6 +137,7 @@ def get_luna_sim_action(config):
         print(f'LunaSIM not found at {root}: check out the luna-sim '
               'submodule or set LUNASIM_ROOT')
         return None
+    on_exit = [Shutdown(reason='LunaSIM ended')] if config.get('menu') else None
     command = [python, '-m', 'lunasim', 'bridge']
     for key, value in config.items():
         flag = '--' + key.replace('_', '-')
@@ -148,7 +150,8 @@ def get_luna_sim_action(config):
         else:
             command.extend([flag, str(value)])
     return ExecuteProcess(cmd=command, cwd=root, output='screen',
-                          name='lunasim_bridge', sigterm_timeout='5')
+                          name='lunasim_bridge', sigterm_timeout='5',
+                          on_exit=on_exit)
 
 def get_robot_control_action(config):
     target = config.pop("controller", 0)

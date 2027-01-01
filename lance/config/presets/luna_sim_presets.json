@@ -51,6 +51,46 @@
             {
                 "luna_sim": "lance2_ksc_cpu_lockstep"
             }
+        },
+        "lance2_ksc_menu":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ksc_menu"
+            }
+        },
+        "lance2_ucf_left_menu":
+        {
+            "pragma:derived": "lance2_ucf_left",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ucf_left_menu"
+            }
+        },
+        "lance2_ucf_right_menu":
+        {
+            "pragma:derived": "lance2_ucf_right",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ucf_right_menu"
+            }
+        },
+        "lance2_ksc26_run1":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ksc26_run1"
+            }
+        },
+        "lance2_ksc26_run2":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ksc26_run2"
+            }
         }
     },
 
@@ -88,6 +128,46 @@
             {
                 "luna_sim": "lance2_ucf_right",
                 "robot_control": "lance2_ucf_right_sim"
+            }
+        },
+        "lance2_ksc_menu":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ksc_menu"
+            }
+        },
+        "lance2_ucf_left_menu":
+        {
+            "pragma:derived": "lance2_ucf_left",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ucf_left_menu"
+            }
+        },
+        "lance2_ucf_right_menu":
+        {
+            "pragma:derived": "lance2_ucf_right",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ucf_right_menu"
+            }
+        },
+        "lance2_ksc26_run1":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ksc26_run1"
+            }
+        },
+        "lance2_ksc26_run2":
+        {
+            "pragma:derived": "lance2_ksc",
+            "pragma:action_overrides":
+            {
+                "luna_sim": "lance2_ksc26_run2"
             }
         }
     },

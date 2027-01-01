@@ -119,11 +119,22 @@
 
         "lance2_ksc":
         {
-            "scenario": "crossing.json",
+            "scenario": "ksc27.json",
+            "layout": "ksc",
             "seed": 7,
-            "start": [0.75, 0.75, -1.5708],
+            "untimed": true,
             "mode": "realtime",
             "motors": "talon"
+        },
+        "lance2_ksc26_run1":
+        {
+            "pragma:derived": "lance2_ksc",
+            "layout": "ksc26_run1"
+        },
+        "lance2_ksc26_run2":
+        {
+            "pragma:derived": "lance2_ksc",
+            "layout": "ksc26_run2"
         },
         "lance2_ucf_left":
         {
@@ -146,6 +157,40 @@
             "mode": "lockstep",
             "lockstep_topic": "/cardinal_perception/odom_velocity",
             "lockstep_type": "geometry_msgs/msg/TwistStamped"
+        },
+        "lance2_ksc_menu":
+        {
+            "menu": true,
+            "layout": "ksc",
+            "mode": "realtime",
+            "motors": "talon"
+        },
+        "lance2_ucf_left_menu":
+        {
+            "pragma:derived": "lance2_ksc_menu",
+            "layout": "ucf_left"
+        },
+        "lance2_ucf_right_menu":
+        {
+            "pragma:derived": "lance2_ksc_menu",
+            "layout": "ucf_right"
+        },
+        "lance2_ksc_last":
+        {
+            "pragma:derived": "lance2_ksc_menu",
+            "menu": null,
+            "last": true,
+            "headless": true
+        },
+        "lance2_ucf_left_last":
+        {
+            "pragma:derived": "lance2_ksc_last",
+            "layout": "ucf_left"
+        },
+        "lance2_ucf_right_last":
+        {
+            "pragma:derived": "lance2_ksc_last",
+            "layout": "ucf_right"
         }
     },
 

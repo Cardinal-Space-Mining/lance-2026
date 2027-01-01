@@ -119,8 +119,18 @@ Some common examples are listed below:
     ```
 7. Run the same stack in **LunaSIM** (`luna-sim/`, GPU simulator with deformable regolith) instead of Gazebo. Set up LunaSIM's environment first (see `luna-sim/README.md`); the launch uses `luna-sim/.venv` when it exists:
     ```bash
-    ./src/run.sh --local luna_full:=lance2_ksc
+    ./src/run.sh --local luna_full:=lance2_ksc_menu
     ```
+    LunaSIM's launch menu opens first: choose the arena, its seed, the soil, the sensors, the robot's state and whether to show the run in a window or headless. The robot code waits until you press **Start**, and closing the menu ends the launch.
+    - Without the menu and without a window:
+
+      | `luna_full:=` | Arena |
+      | --- | --- |
+      | `lance2_ksc`, `lance2_ucf_left`, `lance2_ucf_right` | Drawn from seed 7, in that venue |
+      | `lance2_ksc26_run1`, `lance2_ksc26_run2` | The ground LANCE-2 met in its runs at KSC in 2026 |
+      | `lance2_ksc luna_sim:=lance2_ksc_last` | What was chosen in the menu last (`lance2_ucf_left_last` and `lance2_ucf_right_last` with the UCF presets) |
+
+    - The UCF menus are `lance2_ucf_left_menu` and `lance2_ucf_right_menu`. Each menu offers only the venue that the robot code is configured for.
     - `luna_robot:=lance2_ksc` and `luna_client:=lance2_ksc` split it over two machines through net_adapter, as `gz_robot` and `gz_client` do. `luna_client:=lance2_ksc_localhost` runs the client on the same machine; give each side its own `ROS_DOMAIN_ID`.
     - For the UCF arenas use `lance2_ucf_left` or `lance2_ucf_right` with `luna_full`, or select the same half on both `luna_robot` and `luna_client`. `luna_full:=lance2_ksc_cpu` runs without an NVIDIA GPU, slowly.
     - For a split UCF check on one machine, run these commands in separate terminals. The domains keep DDS traffic separate so the scans and clock go through net_adapter.

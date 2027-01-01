@@ -69,13 +69,14 @@ but keep new code warning-free.
 
 - `--local`: CycloneDDS with localhost-only discovery (`project/cyclonedds.xml`). **Use this whenever another ROS machine might be on the network** (the lab, or a two-machine sim test). Otherwise DDS bridges topics directly between machines and bypasses `net_adapter`.
 - `--canbus`: CAN bringup and teardown around the run (real motors only).
-- **Presets** select whole setups: `robot:=`, `client:=`, `gz_full:=`, `gz_robot:=`, `gz_client:=`, `luna_full:=`, `luna_robot:=`, `luna_client:=`, `dev:=`, `replay:=`. Names are `<lance1|lance2>_<ksc|ucf_left|ucf_right>`; the `luna_*` presets exist only for `lance2_ksc`.
+- **Presets** select whole setups: `robot:=`, `client:=`, `gz_full:=`, `gz_robot:=`, `gz_client:=`, `luna_full:=`, `luna_robot:=`, `luna_client:=`, `dev:=`, `replay:=`. Names are `<lance1|lance2>_<ksc|ucf_left|ucf_right>`; the `luna_*` presets exist only for `lance2`. `luna_full` and `luna_robot` also have `<name>_menu`, which opens LunaSIM's launch menu first and waits for it (needs a desktop: not for scripts), and `lance2_ksc26_run1` and `_run2`, the beds of KSC 2026. The plain names draw an arena from seed 7, without a window.
 - **Actions** swap out one component and override the preset's choice, e.g. `foxglove_bridge:=null`, `redux:=client_mac_eth`, `gz_gui:=enabled`.
 
 Common runs:
 ```bash
 ./src/run.sh gz_full:=lance2_ksc gz_gui:=enabled          # full sim on one machine
 ./src/run.sh --local luna_full:=lance2_ksc                 # the same in LunaSIM (luna_sim action -> `lunasim bridge`)
+./src/run.sh --local luna_full:=lance2_ksc_menu            # the same, with the arena chosen in LunaSIM's menu
 ./src/run.sh dev:=motor_sim                                # control logic, simulated motors only
 ./src/run.sh replay:=lance2_perception bag:=<path>         # perception on a recorded bag
 ./src/run.sh --canbus --local robot:=lance2_ksc            # real robot

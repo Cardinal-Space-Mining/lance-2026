@@ -1,6 +1,6 @@
 {
     "label": "LunaSIM, one machine",
-    "description": "LunaSIM, robot code and driver station all on one machine (no net_adapter). The quickest way to try control or mission logic in a simulated arena. LANCE-2 only. No simulator window: watch it in Foxglove. Needs luna-sim set up (src/luna-sim/README.md) and an NVIDIA GPU; without one, pick a CPU arena (a mac always uses the CPU).",
+    "description": "LunaSIM, robot code and driver station all on one machine (no net_adapter). The quickest way to try control or mission logic in a simulated arena. LANCE-2 only. The arenas are drawn from a fixed seed or are the ground of KSC 2026, and have no simulator window: watch them in Foxglove. The ones with a menu let you choose everything first, in LunaSIM's own window on the machine's desktop. Needs luna-sim set up (src/luna-sim/README.md) and an NVIDIA GPU; without one, pick a CPU arena (a mac always uses the CPU).",
     "order": 40,
     "roles": {
         "machine": {"label": "Machine", "default": "local"}
@@ -9,6 +9,11 @@
         "arena": {"label": "Arena", "default": "ksc",
                   "choices": {"ksc": "KSC", "ucf_left": "UCF left",
                               "ucf_right": "UCF right",
+                              "ksc26_run1": "KSC 2026, run 1",
+                              "ksc26_run2": "KSC 2026, run 2",
+                              "ksc_menu": "KSC, choose in LunaSIM's menu",
+                              "ucf_left_menu": "UCF left, choose in LunaSIM's menu",
+                              "ucf_right_menu": "UCF right, choose in LunaSIM's menu",
                               "ksc_cpu": "KSC, CPU only",
                               "ksc_cpu_lockstep": "KSC, CPU only, slower than real time (waits for perception)"}}
     },
