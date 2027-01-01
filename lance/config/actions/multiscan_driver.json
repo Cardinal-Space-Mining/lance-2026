@@ -34,9 +34,20 @@
             {
                 "frame_id": "",
                 "publish_tf": true,
+                "arrival_delay_ms": 10.5,
                 "orientation_covariance": [0.0, 0.0, 0.0],
                 "angular_velocity_covariance": [0.0, 0.0, 0.0],
-                "linear_acceleration_covariance": [0.0, 0.0, 0.0]
+                "linear_acceleration_covariance": [0.0, 0.0, 0.0],
+                "accelerometer":
+                {
+                    "correct": true,
+                    "serial": "23170008",
+                    "temperature_c": 46.7,
+                    "offset": [0.449, -0.159, -0.242],
+                    "per_degree": [-0.0155, 0.0022, 0.0068],
+                    "per_degree_squared": [-0.000109, -0.000041, -0.000056],
+                    "scale": [0.998, 1.0079, 1.0025]
+                }
             },
             "diagnostics":
             {
