@@ -20,16 +20,19 @@
                     "max": [  0.790, 0.575, 0.925 ]
                 }
             ],
-            "trajectory_filter":
+            "global_alignment":
             {
-                "sampling_window_s": 0.6,
-                "min_filter_window_s": 0.4,
-                "thresh":
+                "odometry_check":
                 {
-                    "avg_linear_error": 0.01,
-                    "avg_angular_error": 0.02,
-                    "max_linear_deviation": 0.01,
-                    "max_angular_deviation": 0.02
+                    "sampling_window_s": 0.6,
+                    "min_filter_window_s": 0.4,
+                    "thresh":
+                    {
+                        "avg_linear_error": 0.01,
+                        "avg_angular_error": 0.02,
+                        "max_linear_deviation": 0.01,
+                        "max_angular_deviation": 0.02
+                    }
                 }
             },
             "dlo":
@@ -145,8 +148,8 @@
                 "frustum_search_radius": 0.015,
                 "radial_distance_thresh": 0.008,
                 "surface_width": 0.02,
-                "delete_max_range": 2.5,
-                "add_max_range": 2.5,
+                "delete_max_range": 4.0,
+                "add_max_range": 4.0,
                 "voxel_size": 0.02
             },
             "traversibility":
